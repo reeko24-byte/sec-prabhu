@@ -72,7 +72,9 @@
   function rawanOf(record) {
     if (typeof record.rawan === 'boolean') return record.rawan;
     var key = trim(record.point || record.area).toLowerCase();
-    return SA.patrolPoints(record.patrolId).some(function (p) { return p.rawan && p.name.toLowerCase() === key; });
+    return SA.patrolPoints(record.patrolId, record.shiftDate).some(function (p) {
+      return p.rawan && p.name.toLowerCase() === key;
+    });
   }
 
   function bullets(pairs) {
@@ -97,7 +99,7 @@
     points: function (patrolId, tours, shiftDate) {
       var day = shiftDate || ((tours || []).filter(function (r) { return r.kind === 'patrol'; })[0] || {}).shiftDate;
       var need = SA.patrolTwoPass(day) ? SA.PATROL.PASSES.length : 1;
-      return SA.patrolPoints(patrolId).map(function (p) {
+      return SA.patrolPoints(patrolId, day).map(function (p) {
         var key = p.name.toLowerCase();
         var hits = (tours || []).filter(function (r) {
           return r.kind === 'patrol' && SA.patrolPointName(r.point || r.area).toLowerCase() === key;

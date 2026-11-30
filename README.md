@@ -871,6 +871,7 @@ one car).
 - Retire `wt-surveillance` once the crews have switched; update `wt_tracker.py`
   for the new Excel layout.
 
+**Upload v64** — the v63 list (v64 changes js/patrol-options.js, js/app.js, sw.js); check *kode v64 · cache v64*.
 **Upload v63** — the v62 list plus js/db.js and js/xlsx.js; check *kode v63 · cache v63*.
 **Upload v62** — the v61 list (v62 changes js/patrol-options.js, js/app.js, sw.js); check *kode v62 · cache v62*.
 **Upload v61** — the v60 list (v61 changes js/app.js and sw.js only); check *kode v61 · cache v61*.
@@ -922,6 +923,7 @@ shift.
 | v25 | Security Perkantoran (SECWAN): visitor counter, end-of-shift report kept on the phone until Simpan |
 | v26 | Fixes from the fifth code review: kept drafts made general, offered on the next day, cheap to save; corrections survive later taps |
 | v27 | Patrol checkpoint list per patrol: guard tour picks a point (Aktif / Tidak Aktif), main screen and akhir shift name the points not checked — a notice, not a block |
+| v64 | Guard tour point Control Box KP 4+900 Segment 3 moves from Patrol 3 to Patrol 1 for shifts from 1 Dec 2026 |
 | v63 | Saving survives a database connection Chrome closed ("The database connection is closing"); Excel photos shrunk to 1024 px (about half the file) |
 | v62 | North patrol cars swapped (Billy, 27 Nov): Patrol 6 BM 8206 QT, Patrol 7 BM 8207 QT, Patrol 8 BM 8171 QT |
 | v61 | Patrol: a shift more than an hour past its end takes only Akhir Shift and Tutup temuan; any other report opens Mulai shift with the shift of now |
@@ -1131,3 +1133,10 @@ Code review fixes (same day, still v63):
 - An open rejected as "blocked" closes its connection if it succeeds later.
 - Export yields to the screen between photos (scheduler.yield, else setTimeout) and says "Mengecilkan dan menulis foto".
 - /simplify: xlsx.js shrinks with photo.js's own resize and JPEG steps (SA.photo.scaled / jpeg) and frees each canvas at once.
+
+## v64 (2026-11-30) — Control Box KP 4+900 Segment 3 to Patrol 1, from 1 December
+
+Billy: the point moves from Patrol 3's list to the end of Patrol 1's (after 03-PL-001 (Segment 3A) NBS) for shifts
+dated 1 Dec 2026 on -- the SORE crews of 30 Nov keep the old lists even on v64. `SA.PATROL.checkpointMoves`
+{point, from, to, since}; `SA.patrolPoints(id, shiftDate)` applies them (the shift's date, else today). From 1 Dec
+Patrol 1 checks 9 points (twice a shift), Patrol 3 checks 6. The office tool reads the same moves. Changed: js/patrol-options.js, js/app.js, sw.js (BUILD = CACHE_VERSION = v64).

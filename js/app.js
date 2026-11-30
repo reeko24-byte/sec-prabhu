@@ -1934,7 +1934,7 @@
     $('r-p-finding').value = '';
     $('r-p-interview').value = d.fieldInterview;
     $('r-p-areas').innerHTML = '';
-    var listed = SA.patrolPoints(d.patrolId).map(function (p) { return p.name.toLowerCase(); });
+    var listed = SA.patrolPoints(d.patrolId, d.shiftDate).map(function (p) { return p.name.toLowerCase(); });
     SA.sheets.unique(patrolAreas).filter(function (area) {
       return listed.indexOf(String(area).toLowerCase()) === -1;
     }).forEach(function (area) {
@@ -1965,7 +1965,7 @@
   // (so its condition is asked), instead of a typed area that happens to match.
   wireText('r-p-area', 'area', function (value) {
     var key = String(value).trim().toLowerCase();
-    var match = SA.patrolPoints(state.draft.patrolId).filter(function (p) {
+    var match = SA.patrolPoints(state.draft.patrolId, state.draft.shiftDate).filter(function (p) {
       return p.name.toLowerCase() === key;
     })[0];
     if (!match) return;
@@ -4533,7 +4533,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v63';
+  var BUILD = 'v64';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 

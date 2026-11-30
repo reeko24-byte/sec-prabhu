@@ -162,6 +162,13 @@
       ]
     },
 
+    /* Points moved from one patrol's list to another's, for shifts dated `since` and after: a shift dated
+       before keeps the lists above (Billy, 2026-11-30: the SORE crew of 30 Nov is not asked for a point that
+       was not theirs). A moved point goes to the end of the new patrol's list. */
+    checkpointMoves: [
+      { point: 'Control Box KP 4+900 Segment 3', from: 'PATROL 3', to: 'PATROL 1', since: '2026-12-01' }
+    ],
+
     /* Points renamed or merged: a guard tour sent under the old name counts
        for the point now on the list (the office tool reads this too). */
     pointAliases: {
@@ -239,8 +246,19 @@
   };
 
   /** A patrol's checkpoints as [{name, rawan}], in list order. */
-  SA.patrolPoints = function (id) {
-    return (SA.PATROL.checkpoints[id] || []).map(function (p) {
+  SA.patrolPoints = function (id, shiftDate) {
+    var P = SA.PATROL;
+    var day = shiftDate || SA.dateOf(new Date());
+    var nameOf = function (p) { return typeof p === 'string' ? p : p.name; };
+    var list = (P.checkpoints[id] || []).slice();
+    (P.checkpointMoves || []).forEach(function (m) {
+      if (String(day) < m.since) return;
+      if (m.from === id) list = list.filter(function (p) { return nameOf(p) !== m.point; });
+      if (m.to === id) {
+        list.push((P.checkpoints[m.from] || []).filter(function (p) { return nameOf(p) === m.point; })[0] || m.point);
+      }
+    });
+    return list.map(function (p) {
       return typeof p === 'string' ? { name: p, rawan: false } : { name: p.name, rawan: !!p.rawan };
     });
   };
