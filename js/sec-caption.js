@@ -55,6 +55,29 @@
 
   function hasBko(record) { return !!(record.bko && String(record.bko).trim()); }
 
+  function trim(value) { return String(value || '').trim(); }
+
+  /** The three Access Control reports (v68) share one frame: header, crew, a sentence, the facts, the outcome. */
+  function accessFrame(record, title, body) {
+    var line = SA.aligner(['Hari/Tgl', 'Shift']);
+    return header(title + ' ' + record.post)
+      .concat([line('Hari/Tgl', SA.longDate(SA.parseDate(record.date))), line('Shift', SA.shiftText(record.shift)), ''])
+      .concat(officerBlock(record)).concat(['']).concat(body).concat(['', 'Salam,'])
+      .concat(record.officers || []).join('\n');
+  }
+
+  /** [label, value] lines with their colons in line; the empty ones are left out. */
+  function facts(pairs) {
+    var filled = pairs.filter(function (p) { return trim(p[1]); });
+    var line = SA.aligner(filled.map(function (p) { return p[0]; }));
+    return filled.map(function (p) { return line(p[0], trim(p[1])); });
+  }
+
+  function findingLines(record, text) {
+    return ['Temuan: ' + SA.sentence(text), 'Tindak lanjut: ' + SA.sentence(record.followUp),
+      'Status: ' + SA.findings.status(record)];
+  }
+
   SA.secCaption = {
 
     numbered: numbered,
@@ -68,8 +91,13 @@
       var line = SA.aligner(['Hari/Tgl', 'Shift']);
       var post = record.post;
 
-      var sentence =
-        'Pukul ' + SA.hourText(record.hour) + ' WIB, Petugas Security Pos ' + post +
+      var sentence = record.missed
+        // v65: the hour that could not be checked, and why -- the photo shows it
+        ? 'Pukul ' + SA.hourText(record.hour) + ' WIB, Petugas Security Pos ' + post +
+          ' mohon izin melaporkan bahwa pengecekan jam ini TIDAK DAPAT DILAKUKAN. Kendala: ' +
+          (String(record.missedReason || '').trim() || '-') + '. ' + SA.sentence(record.missedNote) +
+          ' Dokumentasi kendala terlampir.'
+        : 'Pukul ' + SA.hourText(record.hour) + ' WIB, Petugas Security Pos ' + post +
         (hasBko(record) ? ' bersama BKO TNI' : '') +
         ' mohon izin untuk melaporkan situasi ' + post + ' saat ini. ' +
         'Petugas standby di pos penjagaan setelah melaksanakan patroli dan ' +
@@ -102,13 +130,16 @@
      * typed.
      */
     access: function (record) {
+      if (record.items) return SA.secCaption.goods(record);          // v68
       var line = SA.aligner(['Hari/Tgl', 'Shift']);
       var direction = String(record.direction || S.accessDirections[0]).toLowerCase();
       var sentence =
         'Pukul ' + (record.accessTime || '-') + ' WIB, petugas melakukan access control ' +
         direction + ' dari ' + (record.from || record.post).trim() + ' menuju ' +
         ((record.to || '').trim() || '-') + '. Barang tertera di Cargo Manifest dan telah di-ACC oleh ' +
-        ((record.approvedBy || '').trim() || '-') + '.';
+        ((record.approvedBy || '').trim() || '-') + '.' +
+        // v65: the mirror check under the vehicle (screening)
+        (record.mirror ? ' Pemeriksaan kolong kendaraan (mirror): ' + record.mirror + '.' : '');
 
       return header('LAPORAN ACCESS CONTROL ' + record.post)
         .concat([
@@ -128,6 +159,7 @@
      * situation line -- or, when something was found, what was found.
      */
     body: function (record) {
+      if (record.method !== undefined) return SA.secCaption.screening(record);      // v68
       var line = SA.aligner(['Hari/Tgl', 'Shift']);
       var post = record.post;
       var sentence =
@@ -150,6 +182,87 @@
         .concat(['', sentence]).concat(outcome).concat(['', 'Salam,'])
         .concat(record.officers || [])
         .join('\n');
+    },
+
+    /** v68: goods in or out -- what, how many, the manifest, who carries it and in what. */
+    goods: function (record) {
+      var direction = trim(record.direction).toLowerCase() || 'barang -';
+      var byHand = record.carriedBy === S.CARRIED_BY_HAND;
+      var items = (record.items || []).map(function (i, n) { return (n + 1) + '. ' + SA.secRecords.itemText(i); });
+      return accessFrame(record, 'LAPORAN ACCESS CONTROL BARANG', [
+        'Pukul ' + (record.accessTime || '-') + ' WIB, petugas melakukan access control ' + direction + ' dari ' +
+          (trim(record.from) || '-') + ' menuju ' + (trim(record.to) || '-') + '.',
+        '', 'BARANG :'
+      ].concat(items.length ? items : ['-']).concat(['']).concat(facts([
+        ['No. manifest', record.manifestNo],
+        ['Pembawa', record.carrier],
+        ['Dibawa dengan', byHand ? 'Dijinjing (tanpa kendaraan)' : 'Kendaraan ' + trim(record.plate)],
+        ['ACC oleh', record.approvedBy],
+        ['Mirror', record.mirror]        // only a form begun on v65-v67 has one here
+      ])).concat(['', 'Barang sesuai Cargo Manifest. ' + S.CLEAR_SITUATION]));
+    },
+
+    /** v68: people in or out, with a metal detector or by hand. */
+    screening: function (record) {
+      var out = record.direction === 'Keluar';
+      var names = SA.secRecords.lines(record.names);
+      var people = Number(record.people) || names.length;
+      var body = ['Pukul ' + (record.bodyTime || '-') + ' WIB, petugas melakukan screening personil terhadap ' +
+        people + ' orang ' + (trim(record.category) || '-').toLowerCase() + ' yang ' + (out ? 'keluar dari ' : 'masuk ke ') +
+        record.post + ', ' + (record.method === S.METHOD_DETECTOR ? 'menggunakan metal detector.'
+          : 'secara manual (tanpa metal detector).')];
+      var about = facts([['Perusahaan / asal', record.company], ['Keperluan', record.purpose], ['Bertemu', record.visiting]]);
+      if (about.length) body = body.concat(['']).concat(about);
+      if (names.length) {
+        body = body.concat(['', 'NAMA :']).concat(names.map(function (n, i) { return (i + 1) + '. ' + n; }));
+        if (people > names.length) body.push('dan ' + (people - names.length) + ' orang lainnya');
+      }
+      return accessFrame(record, 'LAPORAN SCREENING PERSONIL', body.concat(['']).concat(
+        record.bodyResult === 'found' ? findingLines(record, record.bodyFinding) : [S.CLEAR_SITUATION]));
+    },
+
+    /** v68: a vehicle in or out, with the inspection mirror under it. */
+    vehicle: function (record) {
+      var found = record.mirror === S.MIRROR_FOUND;
+      var notDone = record.mirror === S.MIRROR_NOT_DONE;
+      var body = ['Pukul ' + (record.vehicleTime || '-') + ' WIB, petugas melakukan access control kendaraan ' +
+        (record.direction === 'Keluar' ? 'keluar dari ' : 'masuk ke ') + record.post + '.', '']
+        .concat(facts([
+          ['Plat nomor', record.plate], ['Jenis', record.vehicleType], ['Pengemudi', record.driver],
+          ['Penumpang', (Number(record.passengers) || 0) + ' orang'],
+          ['Perusahaan', record.company], ['Keperluan', record.purpose],
+          ['Mirror (kolong)', (record.mirror || '-') + (notDone ? ' — ' + SA.secRecords.mirrorReason(record) : '')]
+        ])).concat([''])
+        .concat(found ? findingLines(record, record.vehicleFinding)
+          // "nihil temuan" only when someone looked
+          : [notDone ? 'Situasi aman dan terkendali.' : S.CLEAR_SITUATION]);
+      return accessFrame(record, 'LAPORAN ACCESS CONTROL KENDARAAN', body);
+    },
+
+    /** v68: an MWT, a visit or another event at the post. */
+    event: function (record) {
+      var M = SA.mgmtRecords;
+      var line = SA.aligner(['Hari/Tgl', 'Shift', 'Pukul', 'Jenis']);
+      var groups = M.groupsOf(record);
+      var how = M.howLines(record);
+      var out = header(SA.secRecords.eventTitle(record) + ' ' + record.post).concat([
+        line('Hari/Tgl', SA.longDate(SA.parseDate(record.date))),
+        line('Shift', SA.shiftText(record.shift)),
+        line('Pukul', M.hours(record)),
+        line('Jenis', record.eventType), ''
+      ]).concat(officerBlock(record)).concat(['', 'KEGIATAN :']);
+      out = out.concat(SA.secRecords.lines(record.what).length ? SA.secRecords.lines(record.what) : ['-']);
+      out.push('', 'YANG HADIR' + (groups.length ? ' (' + M.attendees(record) + ' orang)' : '') + ' :');
+      if (!groups.length) out.push('-');
+      groups.forEach(function (g) {
+        out.push(g.party || '-');
+        out = out.concat(g.names.map(function (n) { return '- ' + n; }));
+      });
+      // Both optional at a post
+      if (trim(record.why)) out = out.concat(['', 'TUJUAN :']).concat(SA.secRecords.lines(record.why));
+      if (how.length) out = out.concat(['', 'URUTAN KEGIATAN :']).concat(how.map(function (h) { return '- ' + h; }));
+      return out.concat(['', SA.sentence(record.closing || SA.MGMT.CLOSING), '', 'Salam,'])
+        .concat(record.officers || []).join('\n');
     },
 
     /** One incident, sent the moment it is written. */
@@ -213,7 +326,9 @@
         // Who sent it: two guards on two phones take turns (v17). Records from
         // before carry no name and print the bare tick.
         lines.push('   - Pukul ' + SA.hourText(check.hour) + ' WIB' +
-          (check.done ? ' ✓' + (check.by ? ' (' + check.by + ')' : '') : ' — tidak ada laporan'));
+          (check.done ? ' ✓' + (check.by ? ' (' + check.by + ')' : '')
+            : check.missed ? ' — tidak dilakukan: ' + (check.reason || '-') + ' (foto terlampir)'
+            : ' — tidak ada laporan'));
       });
 
       lines.push('');

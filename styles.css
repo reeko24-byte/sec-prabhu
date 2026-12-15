@@ -81,6 +81,7 @@
 
 html, body {
   margin: 0;
+  overscroll-behavior-y: contain;      /* pulling down never reloads the app (v67) */
   background: var(--page);
   color: var(--ink);
   font: 16.5px/1.5 var(--font);
@@ -282,6 +283,17 @@ input:focus, select:focus, textarea:focus {
   background: var(--primary);
   border-color: var(--primary);
   color: var(--on-primary);
+}
+/* A choice that reports a problem (not done, skipped, mirror finding): amber when picked, not the success green.
+   Until then it is a chip like the others -- .warn is also a line of text, whose size, margin and colour leaked in. */
+.chips .chip.warn { margin: 0; font-size: 15px; line-height: 1.25; }
+.chips .chip.warn:not([aria-pressed="true"]) { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.chip.warn[aria-pressed="true"] {
+  background: var(--amber-soft);
+  border-color: var(--amber-ink);
+  color: var(--amber-ink);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--amber-ink);
 }
 .chip b { display: block; font-weight: 700; letter-spacing: .6px; }
 .chip small { display: block; font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
@@ -885,6 +897,15 @@ input:focus, select:focus, textarea:focus {
 }
 .point-list small.done { color: var(--leaf-ink); font-weight: 600; }
 .point-list .other { color: var(--link); font-weight: 600; }
+/* v65: points that open only after the one before them is checked or skipped */
+.point-list button.locked { opacity: 0.55; cursor: not-allowed; }
+/* the point(s) open now: marked, so the crew sees where to go before reading the list */
+.point-list button.next:not([aria-pressed="true"]) { box-shadow: inset 4px 0 0 var(--leaf); }
+.point-list button.next small { color: var(--leaf-ink); font-weight: 600; }
+.point-name { padding-left: 1.7em; text-indent: -1.7em; }      /* a long name wraps under itself, not its number */
+.point-no { display: inline-block; min-width: 1.7em; text-indent: 0; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.next-point { margin: 4px 0 6px; font-weight: 600; }
+.point-list button.locked small { font-style: italic; }
 .tag-rawan {
   display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
   font-size: 11.5px; font-weight: 700; vertical-align: 1px;
@@ -902,7 +923,8 @@ input:focus, select:focus, textarea:focus {
 }
 .points-left.late .tag-rawan { background: var(--surface); border: 1px solid var(--amber-line); }
 .points-left b { display: block; margin-bottom: 4px; }
-.points-left ul { margin: 0; padding-left: 18px; }
+.points-left ul, .points-left ol { margin: 0; padding-left: 24px; }
+.points-left ol li::marker { font-weight: 700; font-variant-numeric: tabular-nums; }
 .points-left li { padding: 2px 0; }
 
 /* WT asset tags and building counts: a name, then its chips or a stepper. */
@@ -999,8 +1021,9 @@ input:focus, select:focus, textarea:focus {
 }
 
 /* ── Manajemen (v57): two times side by side; the Who groups and How steps ── */
-.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.field-pair .field > span { min-height: 2.5em; }
+/* Boxes line up at the bottom when one label takes two lines (v68) */
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.field-pair input { height: 48px; }
 #r-giat textarea[rows="1"] { min-height: 48px; }
 .group-list, .step-list { display: grid; gap: 10px; margin-bottom: 4px; }
 .group-card { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); padding: 10px; }
@@ -1021,3 +1044,51 @@ input:focus, select:focus, textarea:focus {
   font-size: 22px; line-height: 1; }
 .row-remove:focus-visible, .add-link:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
 .add-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-weight: 600; font-size: 15px; }
+
+/* ── Access Control (v68) ────────────────────────────────────────────────
+   Three menus, each with what this phone has sent this shift; and the one choice every form starts with: in or out. */
+.gate-list { display: grid; gap: 12px; margin-bottom: 14px; }
+.gate-list .action { min-height: 92px; gap: 16px; }
+.gate-list .action > span { flex: 1; min-width: 0; }
+.gate-list .action > svg:first-child { width: 28px; height: 28px; }
+.gate-list .go { color: var(--ink-3) !important; }
+.tally { display: block; margin-top: 4px; font-style: normal; font-size: 14px; font-weight: 600; color: var(--leaf-ink);
+  font-variant-numeric: tabular-nums; }
+
+.chips.flow { margin-bottom: 18px; }
+.chips.flow .chip { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 60px;
+  font-family: var(--display); font-size: 20px; font-weight: 600; letter-spacing: .2px; }
+.chips.flow svg { flex: 0 0 auto; color: var(--link); }
+.chips.flow .chip[aria-pressed="true"] svg { color: inherit; }
+.chips.thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.chips.multi { margin-bottom: 16px; }
+.chips.multi.full .chip { flex: 1 1 100%; text-align: left; }
+/* Several may be on: each says so with a tick, not by colour alone */
+.chips.multi .chip { display: inline-flex; align-items: center; gap: 10px; }
+.chips.multi .chip::before { content: ""; flex: 0 0 auto; width: 18px; height: 18px; border: 2px solid var(--line-strong);
+  border-radius: 5px; }
+.chips.multi .chip[aria-pressed="true"]::before { border-color: var(--on-primary); }
+.chips.multi .chip { position: relative; }
+.chips.multi .chip[aria-pressed="true"]::after { content: ""; position: absolute; left: 20px; top: 50%; width: 5px; height: 10px;
+  margin-top: -8px; border: solid var(--on-primary); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+
+.counter { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 6px; }
+.counter .step-btn { width: 48px; height: 48px; }
+.counter input { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; padding-left: 4px; padding-right: 4px; }
+.plate-input { font-family: var(--display); font-size: 24px !important; font-weight: 600; letter-spacing: 1.5px;
+  text-align: center; text-transform: uppercase; }
+#r-a-plate, #r-a-manifest { text-transform: uppercase; }
+.plate-input::placeholder, #r-a-plate::placeholder { text-transform: none; }
+
+.item-list { display: grid; gap: 10px; margin-bottom: 4px; }
+.item-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-areas: "name name" "qty unit"; gap: 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); padding: 10px; }
+.item-row.many { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; grid-template-areas: "name name remove" "qty unit unit"; }
+.item-name { grid-area: name; }
+.item-qty { grid-area: qty; }
+.item-unit { grid-area: unit; }
+.item-row .row-remove { grid-area: remove; }
+
+/* v65: camera only -- the one photo button spans the row */
+.one-up { display: grid; }
+.one-up > button { width: 100%; margin-top: 0; }

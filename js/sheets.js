@@ -68,7 +68,7 @@
           cells.push(photo ? photo.longitude : null);
           if (photo && photo.blob) {
             pictures.push({
-              column: firstPhoto + p, blob: photo.blob,
+              column: firstPhoto + p, blob: photo.blob, small: photo.thumb,
               description: (options.label ? options.label(record) : name) + ' — foto ' + photoName(p)
             });
           }

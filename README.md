@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v56`)
-- `BUILD` in `js/app.js` (now `v56`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v69`)
+- `BUILD` in `js/app.js` (now `v69`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v56 · cache v56`; if the two differ, the new version downloaded but the app
+`kode v69 · cache v69`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -871,6 +871,9 @@ one car).
 - Retire `wt-surveillance` once the crews have switched; update `wt_tracker.py`
   for the new Excel layout.
 
+**Upload v68** — index.html, styles.css, sw.js and the whole js folder (v67 and v68 together; js/backup.js is new); check *kode v68 · cache v68*. The office tool's exe of 15 Dec reads v68 and every older export.
+**Upload v66** — the v65 list below (v66 changes index.html, sw.js, js/app.js, js/options.js, js/patrol-options.js, js/wt-options.js); check *kode v66 · cache v66*. Upload BEFORE the date in `SA.RULES_FROM`: the phones switch by themselves.
+**Upload v65** — index.html, styles.css, sw.js, js/app.js, js/options.js, js/patrol-options.js, js/patrol-records.js, js/sec-records.js, js/sec-caption.js, js/wt-options.js, js/wt-records.js (plus the v64 list); check *kode v65 · cache v65*. Then rebuild the office tool's exe (done 12 Dec).
 **Upload v64** — the v63 list (v64 changes js/patrol-options.js, js/app.js, sw.js); check *kode v64 · cache v64*.
 **Upload v63** — the v62 list plus js/db.js and js/xlsx.js; check *kode v63 · cache v63*.
 **Upload v62** — the v61 list (v62 changes js/patrol-options.js, js/app.js, sw.js); check *kode v62 · cache v62*.
@@ -924,6 +927,10 @@ shift.
 | v26 | Fixes from the fifth code review: kept drafts made general, offered on the next day, cheap to save; corrections survive later taps |
 | v27 | Patrol checkpoint list per patrol: guard tour picks a point (Aktif / Tidak Aktif), main screen and akhir shift name the points not checked — a notice, not a block |
 | v64 | Guard tour point Control Box KP 4+900 Segment 3 moves from Patrol 3 to Patrol 1 for shifts from 1 Dec 2026 |
+| v65 | Rekonsiliasi 10 Dec: camera only; patrol and WT in order with a skip (reason + photo); a missed hourly check saved with reason + photo; mirror on access control; "-" is no reason |
+| v66 | One start date for every v65 rule: `SA.RULES_FROM` in js/options.js (16 Dec 2026); reports dated before it keep the gallery and the old forms |
+| v68 | Access Control is three menus (Screening Personil, Barang, Kendaraan + mirror), each report Masuk or Keluar; Giat / MWT / Visit at the post and as a Jenis for the ARCO; Sosialisasi for Patrol |
+| v67 | Reports that went missing: a second copy of every report, the open form kept |
 | v63 | Saving survives a database connection Chrome closed ("The database connection is closing"); Excel photos shrunk to 1024 px (about half the file) |
 | v62 | North patrol cars swapped (Billy, 27 Nov): Patrol 6 BM 8206 QT, Patrol 7 BM 8207 QT, Patrol 8 BM 8171 QT |
 | v61 | Patrol: a shift more than an hour past its end takes only Akhir Shift and Tutup temuan; any other report opens Mulai shift with the shift of now |
@@ -1140,3 +1147,109 @@ Billy: the point moves from Patrol 3's list to the end of Patrol 1's (after 03-P
 dated 1 Dec 2026 on -- the SORE crews of 30 Nov keep the old lists even on v64. `SA.PATROL.checkpointMoves`
 {point, from, to, since}; `SA.patrolPoints(id, shiftDate)` applies them (the shift's date, else today). From 1 Dec
 Patrol 1 checks 9 points (twice a shift), Patrol 3 checks 6. The office tool reads the same moves. Changed: js/patrol-options.js, js/app.js, sw.js (BUILD = CACHE_VERSION = v64).
+
+## v68 (2026-12-15) — access control in three menus, Giat / MWT / Visit, Sosialisasi
+
+Asked by the client through Billy. The new menus appear as soon as the phone has v68: no start date.
+
+- **Security ▸ Access Control** opens three menus:
+  - *Screening Personil* (kind `body`): Masuk / Keluar, Tamu / Mitra / User, how many people, names, company, purpose,
+    who they meet; with **metal detector or manual (tanpa metal detector)**; a find opens as before.
+  - *Barang* (kind `access`): goods in or out, each item with its amount, manifest number, the carrier (vehicle or by
+    hand), ACC. Three photos: manifest, plate or carrier, goods.
+  - *Kendaraan* (kind `vehicle`): in or out, plate, type, driver, passengers, purpose, and the **mirror** under the
+    vehicle: Aman / Ada temuan / Tidak dilakukan with a reason. Photos: plate, mirror. The mirror left the goods form.
+- **In and out are never matched** (Billy, 15 Dec: "remove the genap requirement"): two guards use their own phones, so
+  no phone knows who is still inside. A report says only which way it went.
+- **Giat / MWT / Visit** (kind `event`) at the post; the ARCO's Laporan kegiatan has the same Jenis. The office tool never
+  adds the two together: the same MWT is often reported by both.
+- **Patrol ▸ Sosialisasi** (kind `social`): where, who, how many, the topics, the response. The topics and audiences in
+  js/patrol-options.js (`SOCIAL_TOPICS`, `SOCIAL_AUDIENCE`) are a first draft: there is no official list yet.
+- Excel: new columns at the end of *Access Control* and inside *Body Check*; new sheets *Access Kendaraan*,
+  *Giat MWT Visit*, *Sosialisasi*; *Laporan Kegiatan* + Jenis. Sheet names of older versions are unchanged.
+- sw.js fetches with `cache: 'reload'`, so an update never installs a file the browser still had from before.
+- Stress test: 24 of 24 scenarios (23 and 24 are new).
+
+## v67 (2026-12-15) — reports that went missing
+
+Found with the stress test in `D:/Users/reeko/superapp-test` (real Chrome, killed at random moments); everything below
+except `durability` was reproduced first. **Run it before every upload.**
+
+- **The main cause: Chrome deletes the database.** Killed in the middle of a write, IndexedDB can be left torn; at the next
+  start Chrome logs "Corruption: checksum mismatch ... recovering from a corrupted (and deleted) database" and every
+  report is gone. (3 times in about 650 kills of a v67 without the copy.) **js/backup.js** keeps a second copy of every
+  report in Cache Storage (`laporan-cadangan`), written before the database, with the shift, the logs and the form on
+  screen; `SA.backup.recover()` puts back at start whatever the database no longer has. A report deleted with Hapus
+  loses its copy first. Copies stay 3 days after the export, 14 days at most. Never name that cache `superapp-laporan-…`:
+  sw.js clears those. The old wt-surveillance, arrow-pwa and rowpowerline clear every cache of the site when THEY update;
+  the copies are then made again 4 s after the next start.
+- **Opened again too soon** ("Gagal memulai: Internal error opening backing store", team screen): tried again for 3 s.
+- **A shift is its post, shift and date, not its id** (`shiftKey`, `inShift`). Ubah to another shift and back made a new
+  session id, and every check already sent vanished from the timeline and the shift report though it was still in the
+  database. `knownSession` gives back the earlier session (prefs `pastSessions:<team>`, 15 each) with its partner marks
+  and KM awal; `loadSessionRecords` reads by shift, so phones already split are whole again without rewriting a report.
+- **The form on screen is kept until Simpan** (`saveForm` / `reopenForm`, notes `form` + `formPhotos` in the second copy): Android ends the
+  app behind the camera or WhatsApp. Reopened at the next start for 10 hours, same shift only. `db.add(record, form)`
+  notes the form's uid with the report in ONE transaction, so a form saved twice gives one report (`savedForms`).
+- **One unreadable report no longer empties the list** (`readAll` in db.js): read one by one, the bad one left out and
+  counted on the version line.
+- **One damaged photo no longer stops the Excel** (`photoBytes` in xlsx.js): tried twice, then its thumbnail, then a
+  grey "Foto tidak terbaca di HP"; the export says how many.
+- **One save per form** (`state.saving`): typing during "Menyimpan…" re-opened the button.
+- Writes ask for `durability: 'strict'` (Chrome 121+ no longer does so by itself); canvases are released after each photo;
+  pulling down no longer reloads the app.
+- **Version line and Excel header** now also say `N× mati sendiri (7 hari, M saat kamera)`, `N laporan dipulihkan`,
+  `N laporan tidak terbaca` and `penyimpanan belum dikunci`, beside `data HP sejak`. What it cannot prevent: the browser's storage wiped whole
+  (cleaner app, "hapus data", uninstall). `data HP sejak` shows it; the way back is the office tool's Laporan Manual tab.
+
+## v66 (2026-12-15) — one start date for the v65 rules
+
+- `SA.RULES_FROM` in js/options.js (`'2026-12-16'`) starts all of v65 at once: camera only, patrol order and skip,
+  missed hourly check, mirror, WT photo slots, "-" is no reason. `SA.rulesOn(draft)` reads the report's
+  **shift date** (WT, SECWAN, Manajemen: the day). Malam starts at 00:00, so the rules start at midnight; a Sore
+  crew of the day before finishes its shift on the old rules.
+- Before it: Galeri is back beside Kamera, no mirror / Tidak dilakukan / lewati, every patrol point open.
+- `SA.PATROL.SEQUENCE_FROM` follows it. WT order stays off (`SA.WT.SEQUENCE_FROM` is empty).
+- Not dated: the patrol lists' route order and numbers (display only).
+
+## v65 (2026-12-12) — rekonsiliasi 10 Dec 2026
+
+- **Camera only.** The gallery button is gone; a photo whose EXIF or file time is over 5 minutes old is refused
+  ("Foto ini diambil pukul HH:MM, bukan sekarang ...") -- `PHOTO_MAX_AGE` in app.js.
+- **Patroli jalur in order.** From `SA.PATROL.SEQUENCE_FROM` (2026-12-14) a patrol's points open one at a time:
+  either end first, out then back (pass 2 in reverse); `sites` open co-located points together.
+  `SA.patrolRecords.allowed()`. A point that cannot be reached is **skipped**: a reason (`SKIP_REASONS`), a real
+  note and a photo; it is a guard tour row with Dilewati = Ya, never a check, and its reason pre-fills the end
+  report's justification. The lists were put in route order by KP (P2, P3, P6, P7 changed; P1, P4, P5, P8 as
+  they were) -- Billy had no official order: **confirm with the crews**.
+- **WT in order.** From `SA.WT.SEQUENCE_FROM` (2026-12-14) a KP more than `KP_STEP_MAX` (150 m) from the team's
+  last KP that day needs a skip (reason + photo, KP from--to). Sees this phone's records only.
+- **Missed hourly check.** Security can save an hour as "Tidak dilakukan" with a reason (`MISSED_REASONS`), a real
+  note and a photo: Pengecekan gets Dilakukan / Kendala, the shift report "Tidak Dilakukan (foto)".
+- **Mirror** (screening) on access control: Aman / Ada temuan / Tidak dilakukan (tanpa kendaraan), required.
+- **WT damage photo slots**: KP 1--3, then one named slot per damaged / missing asset counted.
+- **"-" is no reason**: `SA.realReason` (3+ letters or digits) on every justification, skip and missed note.
+- WT twice a day is **on hold** until confirmed.
+- Office tool (laporan-tools, same day): skips and missed hours never count as checks; KPI 1 counts two passes
+  from 1 Dec and takes skips / LDS as justifications; Lampiran shows every photo; WT asset table in two time
+  frames; Screening group; photo column in the findings tables; KM consistency table; skipped-KP table.
+- Review fixes (2026-12-13, still v65 -- not uploaded yet): a skip's or a missed hour's reason and note are asked
+  **before the photo** (they are printed and sealed on it); a missed-hour note hidden by switching back is cleared.
+  Design: a choice that reports a problem (Tidak dilakukan, lewati, mirror Ada temuan) turns **amber**, not the
+  success green; patrol points carry their **route number** (the list sent to the crews on 13 Dec) on the home
+  card and in the guard tour list; the point open now has a green bar, locked ones stay readable (55 %).
+
+## v69 (2026-12-16) — the crews' own checkpoint order
+
+`SA.PATROL.checkpointLists` in js/patrol-options.js: a patrol's whole list replaced from a shift date (2026-12-16); a
+shift before keeps its old list, in the app and in the office tool (`rekap_harian.checkpoints_on`, the same entries).
+
+- PATROL 6 (North, from Billy): 16 points instead of 23. Gone: the three titik rawan and Control Box KP 12+300, 12+350,
+  12+500 (Seg 8) and 3+950 (Seg 9).
+- PATROL 5 (North, from Billy): Jl. Arjuna before TP 021, KP 27+000, then Batang HO.
+- PATROL 2: 04-SBV-001 A and B before KP 17+500, as driven in 41 shifts of 1-14 December.
+- PATROL 1, 3, 4: the order stays; their shifts already follow it. The South has not confirmed. PATROL 7, 8: agreed.
+
+**Upload v69**: js/patrol-options.js, js/app.js, sw.js on top of v68; from an older version the whole folder (index.html,
+styles.css, sw.js, js). Tested: every patrol walked through both passes in any order the lock allows, also with the update
+arriving in the middle of a shift; stress test 24 of 24 (`hasil/v69a_run.txt`).

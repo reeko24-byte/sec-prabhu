@@ -1,7 +1,7 @@
 /* Findings, shared by every team (Billy, 2026-10-01).
  *
  * A finding is a report that found something: a Security incident, a Body
- * Check with "Ada temuan", a WT KP whose note is "Lainnya", an LDS with
+ * Check with "Ada temuan", a vehicle whose mirror check found something (v68), a WT KP whose note is "Lainnya", an LDS with
  * "Ditemukan indikasi", a Patrol guard tour with a temuan, a Patrol incident.
  * Like Pertagas's own daily report, each one carries a Tindak lanjut and a
  * Status, Open or Close.
@@ -36,6 +36,7 @@
       if (!record) return false;
       if (record.kind === 'incident') return true;
       if (record.kind === 'body') return record.bodyResult === 'found';
+      if (record.kind === 'vehicle') return record.mirror === SA.SECURITY.MIRROR_FOUND;
       if (record.kind === 'wtkp') return record.condition === SA.WT.CONDITION_OTHER;
       if (record.kind === 'lds') return record.result === 'found';
       if (record.kind === 'patrol') return record.patrolResult === 'found';
@@ -62,6 +63,7 @@
         return SA.secCaption.incidentName(record) + (apa ? ' — ' + apa : '');
       }
       if (record.kind === 'body') return trim(record.bodyFinding);
+      if (record.kind === 'vehicle') return trim(record.vehicleFinding);
       if (record.kind === 'wtkp') return trim(record.other);
       if (record.kind === 'lds') return trim(record.finding);
       if (record.kind === 'patrol') return trim(record.patrolFinding);

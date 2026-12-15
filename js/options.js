@@ -145,7 +145,29 @@ SA.SECURITY = {
      each has a fixed subject, in this order (Billy, 2026-10-01). */
   accessDirections: ['Barang keluar', 'Barang masuk'],
   accessPhotos: ['Cargo Manifest', 'Plat Nomor Kendaraan', 'Barang'],
+  /* Screening (v65, North meeting 11 Dec 2026): the inspection mirror under the vehicle, on every access control. */
+  mirrorStates: ['Aman', 'Ada temuan', 'Tidak dilakukan (tanpa kendaraan)'],
   accessPhotosShort: ['Manifest', 'Plat', 'Barang'],   // for the narrow Excel columns
+
+  /* Access Control is three menus since v68 (Billy, 2026-12-15): Screening Personil (kind 'body'), Barang
+     ('access') and Kendaraan ('vehicle', the mirror moved there). Each report says only whether it is going IN or
+     OUT. The two are never matched: two guards use their own phones, so no phone knows who is still inside. */
+  flow: ['Masuk', 'Keluar'],
+  visitorTypes: ['Tamu', 'Mitra', 'User'],
+  METHOD_DETECTOR: 'Metal detector',
+  screenMethods: ['Metal detector', 'Manual (tanpa metal detector)'],
+  accessCarriers: ['Kendaraan', 'Dijinjing'],
+  CARRIED_BY_HAND: 'Dijinjing',
+  CARRIER_PHOTO: 'Pembawa Barang',                      // takes the plate's slot when there is no vehicle
+  accessPhotosExcel: ['Cargo Manifest', 'Plat Nomor / Pembawa', 'Barang'],
+  goodsUnits: ['unit', 'buah', 'batang', 'set', 'roll', 'drum', 'dus', 'karung', 'liter', 'kg', 'ton', 'm³'],
+  vehicleTypes: ['Mobil', 'Truk', 'Bus', 'Motor', 'Alat berat', 'Lainnya'],
+  vehicleMirror: ['Aman', 'Ada temuan', 'Tidak dilakukan'],
+  MIRROR_FOUND: 'Ada temuan',
+  MIRROR_NOT_DONE: 'Tidak dilakukan',
+  MIRROR_REASONS: ['Sepeda motor', 'Alat mirror tidak ada / rusak', 'Kendaraan darurat', 'Lainnya'],
+  vehiclePhotos: ['Plat Nomor Kendaraan', 'Kolong Kendaraan (mirror)'],
+  vehiclePhotosShort: ['Plat', 'Mirror'],
   /* The closing line of Access Control and of Body Check. */
   CLEAR_SITUATION: 'Situasi aman, nihil temuan.',
 
@@ -161,22 +183,50 @@ SA.SECURITY = {
     incident: { min: 1, max: 4 },
     shift:    { min: 2, max: 4 },
     access:   { min: 3, max: 3 },
-    body:     { min: 4, max: 6 },
+    body:     { min: 1, max: 2 },
+    vehicle:  { min: 2, max: 2 },
+    social:   { min: 2, max: 4 },
     patrol:   { min: 1, max: 4 },
     pend:     { min: 2, max: 4 },
     office:   { min: 4, max: 6 },
     giat:     { min: 2, max: 6 },
-    event:    { min: 2, max: 8 },
+    event:    { min: 2, max: 6 },
     close:    { min: 1, max: 2 }
   },
+
+  /* An hourly check that could not be done (v65, rekonsiliasi 10 Dec 2026): why, picked; a line of detail
+     and a photo of it are required. */
+  MISSED_REASONS: ['Backup MWT', 'Hujan lebat', 'Stand-by di pos (tidak bisa meninggalkan pos)',
+    'Menangani kejadian', 'Gangguan aplikasi / HP', 'Lainnya'],
 
   /* A hard ceiling only so the share and the phone's memory stay sane. */
   MAX_PHOTOS: 8
 };
 
+/* What a Laporan Kegiatan is about, for the Manajemen and for a Security post (v68, Billy 2026-12-15). */
+SA.EVENT_TYPES = ['MWT', 'Visit', 'Giat lain'];
+
 /* -- Lookups ----------------------------------------------------------- */
 
 /** Typed text as one sentence: trimmed, exactly one full stop, '-' if empty. */
+/* When the rules of the 10 Dec 2026 rekonsiliasi start (Billy, 2026-12-15): camera only, patrol points in order
+   with a skip, a missed hourly check, the mirror, the WT photo slots, "-" is no reason. ONE date for all of them,
+   'YYYY-MM-DD', so the app can be uploaded earlier and every phone changes by itself.
+   It is the SHIFT's date: Malam of that date starts at 00:00, so the rules start at midnight, and a Sore crew of
+   the day before still finishes its shift after midnight on the old rules. Teams without shifts: the day's date. */
+SA.RULES_FROM = '2026-12-16';
+
+/** Whether a report (a draft, or anything with shiftDate / date) falls under those rules. */
+SA.rulesOn = function (draft) {
+  return String((draft && (draft.shiftDate || draft.date)) || '') >= SA.RULES_FROM;
+};
+
+/** A reason someone would read (Billy, 2026-12-12): not empty, "-", "." or "ok" -- at least three letters
+    or digits. The office tool's real_reason() reads it the same way. */
+SA.realReason = function (text) {
+  return String(text || '').replace(/[^0-9A-Za-z]/g, '').length >= 3;
+};
+
 SA.sentence = function (text) {
   return (String(text || '').trim().replace(/[.\s]+$/, '') || '-') + '.';
 };

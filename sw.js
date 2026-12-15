@@ -15,7 +15,7 @@
    BYTES of this file, and only the new worker re-caches everything else.
    Upload twenty changed files with this line untouched and every phone that
    already has the app keeps the old ones, silently. */
-var CACHE_VERSION = 'superapp-laporan-v64';
+var CACHE_VERSION = 'superapp-laporan-v69';
 
 var SHELL = [
   './',
@@ -26,6 +26,7 @@ var SHELL = [
   './js/exif.js',
   './js/seal.js',
   './js/db.js',
+  './js/backup.js',
   './js/geo.js',
   './js/photo.js',
   './js/xlsx.js',
@@ -95,7 +96,9 @@ var BADGES = [
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(function (cache) {
-      return cache.addAll(SHELL).then(function () {
+      /* Past the browser's own cache (v68): GitHub Pages lets a phone reuse a file for ten minutes, so two uploads
+         close together could install a mix of old and new files -- and keep it until the next version. */
+      return cache.addAll(SHELL.map(function (url) { return new Request(url, { cache: 'reload' }); })).then(function () {
         // Each badge on its own; a failure costs that badge only.
         return Promise.all(BADGES.map(function (url) {
           return cache.add(url).catch(function () { return null; });
@@ -109,7 +112,9 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (names) {
       return Promise.all(names.map(function (name) {
-        return name === CACHE_VERSION ? null : caches.delete(name);
+        // Only this app's older versions: the second copy of the reports (js/backup.js) and the other apps of this
+        // site have caches of their own (v67)
+        return name === CACHE_VERSION || name.indexOf('superapp-laporan-') !== 0 ? null : caches.delete(name);
       }));
     }).then(function () { return self.clients.claim(); })
   );

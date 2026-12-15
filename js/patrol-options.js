@@ -52,7 +52,9 @@
         'JUSRI', 'ARIEV TRI RAHMAT', 'JOVI HASRADI', 'M WELDI', 'AHMAD JEFRI'])
     ],
 
-    /* Each patrol's checkpoints, in Billy's order. rawan() = titik rawan. */
+    /* Each patrol's checkpoints in route order: the order they must be checked from SEQUENCE_FROM, going
+       out, and the reverse coming back. Billy's lists, put in route order by segment and KP on 2026-12-12
+       (no official order exists yet; Patrol 1's 22 Nov shift followed its list exactly). rawan() = titik rawan. */
     checkpoints: {
       'PATROL 1': [
         'Pig Launcher 01-PL-001 Area Camp Minas',
@@ -64,28 +66,31 @@
         'Tie In TP 008 (Segment 2) NBS',
         '03-PL-001 (Segment 3A) NBS'
       ],
+      // Route order by KP (2026-12-12): Kota Batak (KP 0) to Simpang Gelombang; the SBVs by their area.
       'PATROL 2': [
         '04-PL-001 KP 0+000 Area Kota Batak',
-        '04-SBV-001 A Area Kota Garo',
-        '04-SBV-001 B Area Kota Garo',
-        '04-SBV-002 Area Telaga Sam Sam',
-        '04-PR-001 Area Simpang Gelombang',
         'Ventcock KP 3+400 Area Indra Sakti',
         'Ventcock KP 5+500 Area Indra Sakti',
         'Ventcock KP 17+500 Area Kota Garo',
         'Ventcock KP 19+600 Area Kota Garo',
-        'Ventcock KP 32+500 Area Simpang Gelombang',
+        '04-SBV-001 A Area Kota Garo',
+        '04-SBV-001 B Area Kota Garo',
+        'Ventcock KP 26+300 Area Kota Garo',
         'Ventcock KP 28+600 Area Telaga Sam Sam',
-        'Ventcock KP 26+300 Area Kota Garo'
+        '04-SBV-002 Area Telaga Sam Sam',
+        'Ventcock KP 32+500 Area Simpang Gelombang',
+        '04-PR-001 Area Simpang Gelombang'
       ],
+      // Route order (2026-12-12): Segment 5 from GS Libo to Mindal, then Segment 3 by KP. The KP 4+900
+      // control box went to Patrol 1 on 1 Dec (checkpointMoves).
       'PATROL 3': [
+        '05-PL-001 GS Libo Segment 5',
+        'KP 9+200 Segment 5',
+        '05-PR-001 Libo Baru Mindal Segment 5',
+        '03-SBV-001 Desa Mindal Segment 3',
         'Control Box KP 4+900 Segment 3',
         'Control Box KP 25+300 Segment 3',
-        '03-SBV-001 Desa Mindal Segment 3',
-        '03-SBV-002 A Barak Nias Surya Minang Segment 3',
-        '05-PR-001 Libo Baru Mindal Segment 5',
-        '05-PL-001 GS Libo Segment 5',
-        'KP 9+200 Segment 5'
+        '03-SBV-002 A Barak Nias Surya Minang Segment 3'
       ],
       'PATROL 4': [
         'Ventcock KP 47+900 Balai Raja Segment 3',
@@ -116,27 +121,28 @@
         'Control Box KP 12+200 Segment 8',
         'Control Box KP 12+300 Segment 8',
         'Control Box KP 12+350 Segment 8',
+        rawan('KP 12+350 Bangko KM 0 Segment 8'),
         'Control Box KP 12+500 Segment 8',
         'Pig Receiver Bangko GS Segment 7',
         'SBV 001 Jembatan Tes A Pematang Ibul Segment 7',
+        rawan('KP 6+150 Pematang Ibul Segment 7'),
         'SBV 002 Jembatan Seroja Segment 7',
         'Tie In Seruni GS Segment 7',
         'Manggala Booster Pump Simpang Manggala Junction Segment 7',
         'Pig Launcher Benar GS Segment 9',
+        rawan('KP 0+950 Bangko Permata Segment 9'),
         'Control Box KP 3+300 Segment 9',
         'Control Box KP 3+950 Segment 9',
         'Control Box KP 5+200 Segment 9',
         'Control Box KP 8+200 Segment 9',
         'Control Box KP 10+000 Segment 9',
-        'Pig Receiver Jembatan Seroja Segment 9',
-        rawan('KP 12+350 Bangko KM 0 Segment 8'),
-        rawan('KP 0+950 Bangko Permata Segment 9'),
-        rawan('KP 6+150 Pematang Ibul Segment 7')
+        'Pig Receiver Jembatan Seroja Segment 9'
       ],
       'PATROL 7': [
         'Manggala Booster Segment 7',
         'SBV 003 Simpang Mayat Segment 7',
         'Tie In Sintong GS Segment 7',
+        rawan('KP 16+500 Segment 7 Banjar 12'),
         'Control Box KP 19+000 Segment 7',
         'Control Box KP 19+500 Segment 7',
         'SBV 004 Jembatan Ujung Tanjong Segment 7',
@@ -145,8 +151,7 @@
         'Control Box KP 39+700 Segment 7',
         'SBV 006 Simpang Batang GS Segment 7',
         'Tie In Simpang Batang GS Segment 7',
-        'Batang Station Segment 7',
-        rawan('KP 16+500 Segment 7 Banjar 12')
+        'Batang Station Segment 7'
       ],
       'PATROL 8': [
         'SBV 003 Bukit Batrem',
@@ -161,6 +166,56 @@
         'Batang Booster'
       ]
     },
+
+    /* A patrol's whole list replaced, for shifts dated `since` and after; a shift before keeps the list above.
+       Order: the crews' own. PATROL 5 and 6 from the North (Billy, 2026-12-16; Patrol 6 without its titik rawan
+       and four control boxes; 7 and 8 agreed with the lists above). PATROL 2 from the times of 41 shifts of 1-14
+       December: both 04-SBV-001 come before KP 17+500; Patrols 1, 3 and 4 already drive the order above. */
+    checkpointLists: [
+      { unit: 'PATROL 2', since: '2026-12-16', points: [
+        '04-PL-001 KP 0+000 Area Kota Batak',
+        'Ventcock KP 3+400 Area Indra Sakti',
+        'Ventcock KP 5+500 Area Indra Sakti',
+        '04-SBV-001 A Area Kota Garo',
+        '04-SBV-001 B Area Kota Garo',
+        'Ventcock KP 17+500 Area Kota Garo',
+        'Ventcock KP 19+600 Area Kota Garo',
+        'Ventcock KP 26+300 Area Kota Garo',
+        'Ventcock KP 28+600 Area Telaga Sam Sam',
+        '04-SBV-002 Area Telaga Sam Sam',
+        'Ventcock KP 32+500 Area Simpang Gelombang',
+        '04-PR-001 Area Simpang Gelombang'
+      ] },
+      { unit: 'PATROL 5', since: '2026-12-16', points: [
+        '01-PL-001 Area CGS 1 HO Segment 11A',
+        'Tie In TP 30 Jl. V HO Segment 6, 11A-11B',
+        'Tie In CGS 5 HO Jl. V HO Segment 6, 11A-11B',
+        'PL PR CGS 10 Jl. V HO Segment 6, 11A-11B',
+        'SBV 001/002 Segment 6 KP 11+850 Simpang Bangko',
+        'KP 6+500, 6+000, 18+000, 5+000 Jl. Arjuna Segment 6, 11B',
+        'Tie In TP 021 Simpang Pemburu Jl. Lintas Sumatra',
+        'KP 27+000 Jl. Lintas Sumatra Segment 6',
+        'Batang HO'
+      ] },
+      { unit: 'PATROL 6', since: '2026-12-16', points: [
+        'Pig Launcher Balam GS Segment 8',
+        'Control Box KP 3+800 Segment 8',
+        'Control Box KP 6+300 Segment 8',
+        'Control Box KP 9+600 Segment 8',
+        'Control Box KP 12+200 Segment 8',
+        'Pig Receiver Bangko GS Segment 7',
+        'SBV 001 Jembatan Tes A Pematang Ibul Segment 7',
+        'SBV 002 Jembatan Seroja Segment 7',
+        'Tie In Seruni GS Segment 7',
+        'Manggala Booster Pump Simpang Manggala Junction Segment 7',
+        'Pig Launcher Benar GS Segment 9',
+        'Control Box KP 3+300 Segment 9',
+        'Control Box KP 5+200 Segment 9',
+        'Control Box KP 8+200 Segment 9',
+        'Control Box KP 10+000 Segment 9',
+        'Pig Receiver Jembatan Seroja Segment 9'
+      ] }
+    ],
 
     /* Points moved from one patrol's list to another's, for shifts dated `since` and after: a shift dated
        before keeps the lists above (Billy, 2026-11-30: the SORE crew of 30 Nov is not asked for a point that
@@ -200,6 +255,13 @@
     gangguan: ['Illegal Tapping', 'Pencurian', 'Penyetopan', 'Demo', 'Perkelahian', 'Dll'],
     OTHER: 'Dll',
 
+    /* Sosialisasi (v68, Billy 2026-12-15): talking to the people along the line. The topics are a first draft --
+       no official list yet; "Lainnya" is typed. */
+    SOCIAL_AUDIENCE: ['Warga', 'Pemilik lahan', 'Pekerja kebun / proyek', 'Perangkat desa', 'Sekolah', 'Lainnya'],
+    SOCIAL_TOPICS: ['Larangan membakar di ROW', 'Larangan membangun / menanam di ROW',
+      'Larangan menggali / alat berat di atas pipa', 'Bahaya kebocoran gas dan minyak',
+      'Cara melapor bila ada kejadian', 'Lainnya'],
+
     /* G. Field Interview: the same lines every time, editable (tidied from
        Billy's sample). What the crew last sent is offered next time. */
     FIELD_INTERVIEW: [
@@ -216,6 +278,37 @@
        guard tour with its own photo. For shifts from this date on (Billy, 2026-11-07); before it one
        check was enough. */
     TWO_PASS_FROM: '2026-11-12',
+
+    /* Checking in order (rekonsiliasi 10 Dec 2026; Billy, 2026-12-12): from this shift date a listed point
+       opens only when the one before it is checked or skipped -- going out down the list from either end,
+       coming back the other way. A skip needs a reason and a photo. Points at one site (`sites`) open
+       together: their order there is the crew's. */
+    SEQUENCE_FROM: SA.RULES_FROM,     // js/options.js: one date for every rekonsiliasi rule
+
+    /* Points at one site, checked in any order among themselves (2026-12-12, from the names). */
+    sites: [
+      ['Pig Launcher 01-PL-001 Area Camp Minas', 'Pig Receiver 01-PR-001 Area Camp Minas'],
+      ['Tie In TP 005 (Segment 2) GS 3 Minas', '02-SBV-001 (Segment 2) GS 3 Minas'],
+      ['Tie In TP 008 (Segment 2) NBS', '03-PL-001 (Segment 3A) NBS'],
+      ['04-SBV-001 A Area Kota Garo', '04-SBV-001 B Area Kota Garo'],
+      ['Ventcock KP 28+600 Area Telaga Sam Sam', '04-SBV-002 Area Telaga Sam Sam'],
+      ['Ventcock KP 32+500 Area Simpang Gelombang', '04-PR-001 Area Simpang Gelombang'],
+      ['01-PL-001 Area CGS 1 HO Segment 11A', 'Tie In TP 30 Jl. V HO Segment 6, 11A-11B',
+        'Tie In CGS 5 HO Jl. V HO Segment 6, 11A-11B', 'PL PR CGS 10 Jl. V HO Segment 6, 11A-11B'],
+      ['Control Box KP 12+200 Segment 8', 'Control Box KP 12+300 Segment 8', 'Control Box KP 12+350 Segment 8',
+        'KP 12+350 Bangko KM 0 Segment 8', 'Control Box KP 12+500 Segment 8', 'Pig Receiver Bangko GS Segment 7'],
+      ['Control Box KP 3+300 Segment 9', 'Control Box KP 3+950 Segment 9'],
+      ['Control Box KP 19+000 Segment 7', 'Control Box KP 19+500 Segment 7'],
+      ['SBV 004 Jembatan Ujung Tanjong Segment 7', 'SBV 005 Sesudah Jembatan Ujung Tanjong Segment 7'],
+      ['SBV 006 Simpang Batang GS Segment 7', 'Tie In Simpang Batang GS Segment 7', 'Batang Station Segment 7'],
+      ['SBV 003 Bukit Batrem', 'SBV 004 Bukit Batrem'],
+      ['Ventcock KP 24+500', 'Critical Area KP 24+400'],
+      ['SBV 002 Bukit Timah', 'SBV 001 Bukit Timah']
+    ],
+
+    /* Why a point was skipped: picked, then a line of detail and a photo of what stopped the crew. */
+    SKIP_REASONS: ['Akses ditutup / tidak diizinkan masuk', 'Jalan rusak / banjir', 'Hujan lebat',
+      'Menangani LDS', 'Menangani kejadian / backup', 'Kendaraan rusak', 'Gangguan aplikasi / HP', 'Lainnya'],
     PASSES: ['Berangkat', 'Kembali'],
     EXTRA_PASS: 'Tambahan'
   };
@@ -251,6 +344,9 @@
     var day = shiftDate || SA.dateOf(new Date());
     var nameOf = function (p) { return typeof p === 'string' ? p : p.name; };
     var list = (P.checkpoints[id] || []).slice();
+    (P.checkpointLists || []).forEach(function (c) {        // oldest first: the last one in force wins
+      if (c.unit === id && String(day) >= c.since) list = c.points.slice();
+    });
     (P.checkpointMoves || []).forEach(function (m) {
       if (String(day) < m.since) return;
       if (m.from === id) list = list.filter(function (p) { return nameOf(p) !== m.point; });

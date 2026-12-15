@@ -45,6 +45,11 @@
     <symbol id="i-bang" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v9M12 19h.01"/></symbol>
     <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
     <symbol id="i-truck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></symbol>
+    <symbol id="i-gate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-9-5-9 5v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></symbol>
     <symbol id="i-building" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="1.5"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/></symbol>
     <symbol id="i-detector" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="8" height="11" rx="4"/><rect x="7.5" y="13" width="3" height="9" rx="1.5"/><path d="M16 5.5a4.5 4.5 0 0 1 0 5"/><path d="M19 3.5a8 8 0 0 1 0 9"/></symbol>
     <symbol id="i-briefcase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
@@ -152,15 +157,15 @@
         <svg width="24" height="24" aria-hidden="true"><use href="#i-alert"/></svg>
         <span><b>Laporan kejadian</b><small>Kirim segera</small></span>
       </button>
-      <button id="go-access" class="action plain">
-        <svg width="24" height="24" aria-hidden="true"><use href="#i-truck"/></svg>
-        <span><b>Access control</b><small>Barang keluar / masuk</small></span>
+      <button id="go-gate" class="action plain">
+        <svg width="24" height="24" aria-hidden="true"><use href="#i-gate"/></svg>
+        <span><b>Access control</b><small>Personil, barang, kendaraan</small></span>
       </button>
     </div>
     <div class="action-pair">
-      <button id="go-body" class="action plain">
-        <svg width="24" height="24" aria-hidden="true"><use href="#i-detector"/></svg>
-        <span><b>Body check</b><small>Metal detector</small></span>
+      <button id="go-visit" class="action plain">
+        <svg width="24" height="24" aria-hidden="true"><use href="#i-calendar"/></svg>
+        <span><b>Giat / MWT / Visit</b><small>Kegiatan di pos</small></span>
       </button>
       <button id="go-shift" class="action plain">
         <svg width="24" height="24" aria-hidden="true"><use href="#i-clipboard"/></svg>
@@ -182,6 +187,37 @@
     </div>
     <button id="go-export" class="secondary">Export ke Excel</button>
     <p id="app-version" class="version"></p>
+  </div>
+</section>
+
+<!-- ── 3b. Security: Access Control, three menus (v68) ───────────────────── -->
+<section id="screen-gate" class="screen">
+  <header class="bar">
+    <button id="gate-back" class="link">Kembali</button>
+    <span class="who">Access Control</span>
+  </header>
+  <div class="pad">
+    <div class="gate-list">
+      <button id="go-body" class="action plain">
+        <svg width="28" height="28" aria-hidden="true"><use href="#i-detector"/></svg>
+        <span><b>Screening Personil</b><small>Tamu, mitra dan user · metal detector atau manual</small>
+          <em id="gate-body" class="tally"></em></span>
+        <svg class="go" width="20" height="20" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+      <button id="go-access" class="action plain">
+        <svg width="28" height="28" aria-hidden="true"><use href="#i-box"/></svg>
+        <span><b>Access Control Barang</b><small>Cargo manifest, pembawa dan foto barang</small>
+          <em id="gate-access" class="tally"></em></span>
+        <svg class="go" width="20" height="20" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+      <button id="go-vehicle" class="action plain">
+        <svg width="28" height="28" aria-hidden="true"><use href="#i-truck"/></svg>
+        <span><b>Access Control Kendaraan</b><small>Plat nomor dan mirror di bawah kendaraan</small>
+          <em id="gate-vehicle" class="tally"></em></span>
+        <svg class="go" width="20" height="20" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+    </div>
+    <p class="hint">Hitungan di atas hanya laporan dari HP ini, shift ini. Laporan rekan ada di HP-nya.</p>
   </div>
 </section>
 
@@ -363,10 +399,16 @@
         <span><b>Laporan LDS</b><small>Saat ada tiket SPO</small></span>
       </button>
     </div>
-    <button id="go-pend" class="action plain wide-plain">
-      <svg width="24" height="24" aria-hidden="true"><use href="#i-clipboard"/></svg>
-      <span><b>Laporan akhir shift</b><small id="go-pend-sub">KM akhir, titik belum dicek</small></span>
-    </button>
+    <div class="action-pair">
+      <button id="go-social" class="action plain">
+        <svg width="24" height="24" aria-hidden="true"><use href="#i-people"/></svg>
+        <span><b>Sosialisasi</b><small id="go-social-sub">Ke warga di sekitar jalur</small></span>
+      </button>
+      <button id="go-pend" class="action plain">
+        <svg width="24" height="24" aria-hidden="true"><use href="#i-clipboard"/></svg>
+        <span><b>Laporan akhir shift</b><small id="go-pend-sub">KM akhir, titik belum dicek</small></span>
+      </button>
+    </div>
 
     <div id="p-gps" class="gps-pill waiting">
       <span class="dot"></span>
@@ -508,7 +550,7 @@
     </button>
     <button id="go-event" class="action plain wide-plain">
       <svg width="24" height="24" aria-hidden="true"><use href="#i-calendar"/></svg>
-      <span><b>Laporan kegiatan</b><small id="go-event-sub">Satu kegiatan · When, Where, What, Who, Why, How</small></span>
+      <span><b>Laporan kegiatan</b><small id="go-event-sub">MWT, visit atau giat lain · 5W1H</small></span>
     </button>
     <button id="go-m-incident" class="action danger">
       <svg width="24" height="24" aria-hidden="true"><use href="#i-alert"/></svg>
@@ -549,6 +591,20 @@
         <select id="r-hour"></select>
       </label>
       <p class="hint">Jam yang dijadwalkan. Waktu sebenarnya tercetak di foto.</p>
+      <!-- v65: an hour that could not be checked is reported too, with why and a photo -->
+      <div id="r-check-mode-box">
+        <p class="eyebrow">Pengecekan jam ini</p>
+        <div id="r-check-mode" class="chips wrap" style="margin-bottom:12px"></div>
+      </div>
+      <div id="r-missed-box" class="hidden">
+        <p class="eyebrow">Kendala</p>
+        <div id="r-missed-reason" class="chips wrap" style="margin-bottom:12px"></div>
+        <label class="field">
+          <span>Keterangan kendala</span>
+          <textarea id="r-missed-note" rows="2" placeholder="mis. Backup MWT ke Pos SPO pukul 13.00–14.30"></textarea>
+        </label>
+        <p class="hint">Wajib 1 foto kendalanya, diambil langsung dengan kamera.</p>
+      </div>
       <!-- Two guards, two phones: an hour the partner sent from theirs. -->
       <div id="r-partner" class="partner-box hidden">
         <p id="r-partner-text"></p>
@@ -583,22 +639,38 @@
       </label>
     </div>
 
-    <!-- Access control: goods only, any post. Pukul is the ACTUAL time, typed
-         or scrolled; Dari defaults to the post; Menuju and ACC oleh are typed. -->
+    <!-- Access Control Barang. Pukul is the ACTUAL time. v68: what the goods are, the manifest number and who
+         carries them; the mirror moved to Access Control Kendaraan. -->
     <div id="r-access" class="hidden">
-      <p class="eyebrow">Barang</p>
-      <div id="r-direction" class="chips" style="margin-bottom:16px"></div>
+      <p class="eyebrow">Arah barang</p>
+      <div id="r-direction" class="chips flow"></div>
       <label class="field">
         <span>Pukul</span>
         <input id="r-time" type="time">
       </label>
+      <div class="field-pair">
+        <label class="field"><span>Dari</span><input id="r-from" type="text" autocomplete="off"></label>
+        <label class="field"><span>Menuju</span><input id="r-to" type="text" autocomplete="off" placeholder="mis. Segmen 9…"></label>
+      </div>
+      <div class="field">
+        <span>Barang — nama, jumlah, satuan</span>
+        <div id="r-a-items" class="item-list"></div>
+        <datalist id="r-a-units"></datalist>
+        <button id="r-a-add-item" class="add-link" type="button">+ Tambah barang</button>
+      </div>
       <label class="field">
-        <span>Dari</span>
-        <input id="r-from" type="text" autocomplete="off">
+        <span>No. Cargo Manifest / surat jalan</span>
+        <input id="r-a-manifest" type="text" autocomplete="off" autocapitalize="characters">
+      </label>
+      <p class="eyebrow">Dibawa dengan</p>
+      <div id="r-a-by" class="chips" style="margin-bottom:16px"></div>
+      <label id="r-a-plate-field" class="field">
+        <span>Plat nomor kendaraan</span>
+        <input id="r-a-plate" type="text" autocomplete="off" autocapitalize="characters" placeholder="mis. BM 8166 QT">
       </label>
       <label class="field">
-        <span>Menuju</span>
-        <input id="r-to" type="text" autocomplete="off" placeholder="mis. Segmen 9…">
+        <span>Nama pembawa</span>
+        <input id="r-a-carrier" type="text" autocomplete="off" autocapitalize="words">
       </label>
       <label class="field">
         <span>ACC oleh</span>
@@ -608,19 +680,155 @@
       <div id="r-slots" class="slots"></div>
     </div>
 
-    <!-- Body check with a metal detector at shift change, any post. Pukul is
-         the ACTUAL time; it starts at the nearer shift change. -->
+    <!-- Screening Personil (v68; was Body Check): who, which way, with a metal detector or by hand. -->
     <div id="r-body" class="hidden">
+      <p class="eyebrow">Arah</p>
+      <div id="r-b-flow" class="chips flow"></div>
+      <p class="eyebrow">Kategori</p>
+      <div id="r-b-category" class="chips" style="margin-bottom:16px"></div>
+      <div class="field-pair">
+        <div class="field">
+          <span>Jumlah orang</span>
+          <div class="counter" role="group" aria-label="Jumlah orang">
+          <button id="r-b-people-less" class="step-btn" type="button" aria-label="Kurangi jumlah orang">−</button>
+          <input id="r-b-people" type="text" inputmode="numeric" autocomplete="off" aria-label="Jumlah orang">
+          <button id="r-b-people-more" class="step-btn" type="button" aria-label="Tambah jumlah orang">+</button>
+        </div>
+        </div>
+        <label class="field">
+          <span>Pukul</span>
+          <input id="r-body-time" type="time">
+        </label>
+      </div>
       <label class="field">
-        <span>Pukul</span>
-        <input id="r-body-time" type="time">
+        <span id="r-b-names-label">Nama — satu per baris</span>
+        <textarea id="r-b-names" rows="3" autocapitalize="words" placeholder="Satu nama per baris"></textarea>
       </label>
-      <p class="hint">Terisi jam pergantian shift — ubah bila body check dilakukan di jam lain.</p>
+      <p class="hint">Rombongan cukup satu laporan, asal arahnya sama. Jangan tulis nomor KTP.</p>
+      <label class="field">
+        <span id="r-b-company-label">Perusahaan / asal (opsional)</span>
+        <input id="r-b-company" type="text" autocomplete="off">
+      </label>
+      <div id="r-b-in">
+        <label class="field">
+          <span id="r-b-purpose-label">Keperluan</span>
+          <input id="r-b-purpose" type="text" autocomplete="off" placeholder="mis. Perbaikan pompa…">
+        </label>
+        <label class="field">
+          <span>Bertemu dengan (opsional)</span>
+          <input id="r-b-visiting" type="text" autocomplete="off">
+        </label>
+      </div>
+      <p class="eyebrow">Cara pemeriksaan</p>
+      <div id="r-b-method" class="chips" style="margin-bottom:16px"></div>
       <p class="eyebrow">Hasil</p>
-      <div id="r-body-result" class="chips wrap" style="margin-bottom:10px"></div>
+      <div id="r-body-result" class="chips wrap" style="margin-bottom:16px"></div>
       <label id="r-body-finding-field" class="field hidden">
         <span>Keterangan temuan</span>
-        <textarea id="r-body-finding" rows="3" placeholder="Apa yang ditemukan, pada siapa, tindakan…"></textarea>
+        <textarea id="r-body-finding" rows="3" placeholder="Apa yang ditemukan, pada siapa…"></textarea>
+      </label>
+    </div>
+
+    <!-- Access Control Kendaraan (v68): the plate, and the inspection mirror under the vehicle. -->
+    <div id="r-vehicle" class="hidden">
+      <p class="eyebrow">Arah kendaraan</p>
+      <div id="r-v-flow" class="chips flow"></div>
+      <label class="field">
+        <span>Plat nomor</span>
+        <input id="r-v-plate" class="plate-input" type="text" autocomplete="off" autocapitalize="characters" placeholder="BM 8166 QT">
+      </label>
+      <p class="eyebrow">Jenis kendaraan</p>
+      <div id="r-v-type" class="chips wrap thirds" style="margin-bottom:16px"></div>
+      <label class="field">
+        <span>Nama pengemudi</span>
+        <input id="r-v-driver" type="text" autocomplete="off" autocapitalize="words">
+      </label>
+      <div class="field-pair">
+        <div class="field">
+          <span>Penumpang selain pengemudi</span>
+          <div class="counter" role="group" aria-label="Jumlah penumpang">
+          <button id="r-v-passengers-less" class="step-btn" type="button" aria-label="Kurangi jumlah penumpang">−</button>
+          <input id="r-v-passengers" type="text" inputmode="numeric" autocomplete="off" aria-label="Jumlah penumpang">
+          <button id="r-v-passengers-more" class="step-btn" type="button" aria-label="Tambah jumlah penumpang">+</button>
+        </div>
+        </div>
+        <label class="field">
+          <span>Pukul</span>
+          <input id="r-v-time" type="time">
+        </label>
+      </div>
+      <label class="field">
+        <span>Perusahaan / asal (opsional)</span>
+        <input id="r-v-company" type="text" autocomplete="off">
+      </label>
+      <label id="r-v-purpose-field" class="field">
+        <span>Keperluan</span>
+        <input id="r-v-purpose" type="text" autocomplete="off" placeholder="mis. Antar material…">
+      </label>
+      <p class="eyebrow">Hasil mirror di bawah kendaraan</p>
+      <div id="r-v-mirror" class="chips wrap" style="margin-bottom:16px"></div>
+      <div id="r-v-reason-box" class="hidden">
+        <p class="eyebrow">Alasan tanpa mirror</p>
+        <div id="r-v-reason" class="chips wrap" style="margin-bottom:12px"></div>
+        <label id="r-v-note-field" class="field hidden">
+          <span>Jelaskan alasannya</span>
+          <input id="r-v-note" type="text" autocomplete="off">
+        </label>
+      </div>
+      <label id="r-v-finding-field" class="field hidden">
+        <span>Keterangan temuan</span>
+        <textarea id="r-v-finding" rows="3" placeholder="Apa yang ditemukan, di bagian mana…"></textarea>
+      </label>
+      <p class="eyebrow">Foto — wajib semua</p>
+      <div id="r-v-slots" class="slots"></div>
+    </div>
+
+    <!-- Patrol: Sosialisasi to the people along the line (v68). -->
+    <div id="r-social" class="hidden">
+      <label class="field">
+        <span>Pukul</span>
+        <input id="r-s-time" type="time">
+      </label>
+      <label class="field">
+        <span>Lokasi</span>
+        <input id="r-s-place" type="text" autocomplete="off" placeholder="mis. Desa Mindal, RT 02…">
+      </label>
+      <label class="field">
+        <span>Segment</span>
+        <select id="r-s-seg"></select>
+      </label>
+      <label class="field">
+        <span>KP terdekat (opsional)</span>
+        <input id="r-s-kp" class="kp-input" type="text" inputmode="numeric" pattern="[0-9+]*"
+               placeholder="00+000" maxlength="6" autocomplete="off">
+      </label>
+      <p id="r-s-audience-label" class="eyebrow">Sasaran — boleh lebih dari satu</p>
+      <div id="r-s-audience" class="chips wrap multi" role="group" aria-labelledby="r-s-audience-label"></div>
+      <label id="r-s-audience-other-field" class="field hidden">
+        <span>Sasaran lain</span>
+        <input id="r-s-audience-other" type="text" autocomplete="off">
+      </label>
+      <div class="field">
+        <span>Jumlah orang</span>
+        <div class="counter" role="group" aria-label="Jumlah orang yang hadir">
+          <button id="r-s-people-less" class="step-btn" type="button" aria-label="Kurangi jumlah orang yang hadir">−</button>
+          <input id="r-s-people" type="text" inputmode="numeric" autocomplete="off" aria-label="Jumlah orang yang hadir">
+          <button id="r-s-people-more" class="step-btn" type="button" aria-label="Tambah jumlah orang yang hadir">+</button>
+        </div>
+      </div>
+      <label class="field">
+        <span>Orang yang ditemui (opsional)</span>
+        <input id="r-s-key" type="text" autocomplete="off" autocapitalize="words" placeholder="mis. Bpk Andi, Ketua RT 02">
+      </label>
+      <p id="r-s-topics-label" class="eyebrow">Materi — boleh lebih dari satu</p>
+      <div id="r-s-topics" class="chips wrap multi full" role="group" aria-labelledby="r-s-topics-label"></div>
+      <label id="r-s-topic-other-field" class="field hidden">
+        <span>Materi lain</span>
+        <input id="r-s-topic-other" type="text" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>Tanggapan</span>
+        <textarea id="r-s-response" rows="3" placeholder="mis. Warga memahami dan bersedia melapor…"></textarea>
       </label>
     </div>
 
@@ -636,6 +844,21 @@
                placeholder="00+000" maxlength="6" autocomplete="off">
       </label>
       <p class="hint">Ketik angkanya saja — tanda + muncul sendiri.</p>
+      <!-- v65: walking in order -- a KP too far from the last one is a stretch skipped, with why and a photo -->
+      <div id="r-wt-gap-box" class="hidden">
+        <p id="r-wt-gap" class="warn" role="status"></p>
+        <div id="r-wt-mode" class="chips wrap" style="margin-bottom:12px"></div>
+      </div>
+      <div id="r-wt-skip-box" class="hidden">
+        <p class="eyebrow">Alasan tidak dapat dilalui</p>
+        <div id="r-wt-skip-reason" class="chips wrap" style="margin-bottom:12px"></div>
+        <label class="field">
+          <span>Keterangan kendala</span>
+          <textarea id="r-wt-skip-note" rows="2" placeholder="mis. Rawa setinggi pinggang dari KP 25+700"></textarea>
+        </label>
+        <p class="hint">Wajib 1 foto kendalanya, diambil langsung dengan kamera. Setelah ini, kirim laporan KP di titik ini seperti biasa.</p>
+      </div>
+      <div id="r-wt-normal">
       <p class="eyebrow">Note</p>
       <div id="r-wt-cond" class="chips wrap" style="margin-bottom:10px"></div>
       <label id="r-wt-other-field" class="field hidden">
@@ -653,6 +876,12 @@
       <div id="r-wt-assets" class="asset-list"></div>
       <p class="eyebrow">Bangunan di ROW (opsional)</p>
       <div id="r-wt-buildings" class="asset-list"></div>
+      </div>
+      <!-- v65: one named photo per asset counted Rusak or Hilang, so a photo can't be filed under the wrong asset -->
+      <div id="r-wt-slots-box">
+        <p class="eyebrow">Foto — wajib semua</p>
+        <div id="r-wt-slots" class="slots"></div>
+      </div>
     </div>
 
     <!-- LDS: answering a leak-detection ticket from SPO. -->
@@ -772,32 +1001,34 @@
 
     <!-- Manajemen: Laporan Kegiatan, one event in 5W1H. Who is grouped by party. -->
     <div id="r-event" class="hidden">
-      <p class="eyebrow">When — pukul</p>
+      <p class="eyebrow">Jenis kegiatan</p>
+      <div id="r-e-type" class="chips" style="margin-bottom:16px"></div>
+      <p id="r-e-when-label" class="eyebrow">When — pukul</p>
       <div id="r-e-timemode" class="chips" style="margin-bottom:12px"></div>
       <div class="field-pair">
         <label class="field"><span>Pukul</span><input id="r-e-start" type="time"></label>
         <label id="r-e-end-field" class="field"><span>Sampai</span><input id="r-e-end" type="time"></label>
       </div>
-      <label class="field">
+      <label id="r-e-where-field" class="field">
         <span>Where — satu per baris</span>
         <textarea id="r-e-where" rows="2" placeholder="mis. Manggala Booster"></textarea>
       </label>
       <label class="field">
-        <span>What</span>
+        <span id="r-e-what-label">What</span>
         <textarea id="r-e-what" rows="2" placeholder="mis. MWT Pertagas bersama Team Leader PHR"></textarea>
       </label>
       <div class="field">
-        <span>Who — per pihak, nama satu per baris</span>
+        <span id="r-e-who-label">Who — per pihak, nama satu per baris</span>
         <div id="r-e-groups" class="group-list"></div>
         <datalist id="r-e-parties"></datalist>
         <button id="r-e-add-group" class="add-link" type="button">+ Tambah pihak</button>
       </div>
       <label class="field">
-        <span>Why</span>
+        <span id="r-e-why-label">Why</span>
         <textarea id="r-e-why" rows="2" placeholder="mis. Penebalan pengamanan untuk kegiatan MWT"></textarea>
       </label>
       <div class="field">
-        <span>How — urutan kejadian</span>
+        <span id="r-e-how-label">How — urutan kejadian</span>
         <div id="r-e-steps" class="step-list"></div>
         <button id="r-e-add-step" class="add-link" type="button">+ Tambah urutan</button>
       </div>
@@ -805,12 +1036,14 @@
         <span>Penutup</span>
         <textarea id="r-e-closing" rows="2"></textarea>
       </label>
+      <div id="r-e-mgmt">
       <label class="field">
         <span>Kalimat penutup</span>
         <input id="r-e-demikian" type="text" autocomplete="off">
       </label>
       <p class="hint">Foto dan isian tersimpan di HP sampai Simpan — boleh ditutup dan dilanjutkan nanti.</p>
       <button class="danger-link m-reset" type="button">Reset foto dan isian</button>
+      </div>
     </div>
 
     <!-- Patrol: one guard-tour checkpoint, picked from the patrol's list
@@ -820,7 +1053,23 @@
         <span id="r-p-points-label">Titik</span>
         <div id="r-p-points" class="point-list" role="group" aria-labelledby="r-p-points-label"></div>
         <p id="r-p-pass" class="hint hidden" role="status" style="margin:8px 0 0"></p>
+        <p id="r-p-lock" class="hint hidden" role="status" style="margin:8px 0 0"></p>
       </div>
+      <!-- v65: a listed point that cannot be checked is skipped with a reason and a photo -->
+      <div id="r-p-mode-field" class="hidden">
+        <p class="eyebrow">Titik ini</p>
+        <div id="r-p-mode" class="chips wrap" style="margin-bottom:12px"></div>
+      </div>
+      <div id="r-p-skip-box" class="hidden">
+        <p class="eyebrow">Alasan tidak bisa dicek</p>
+        <div id="r-p-skip-reason" class="chips wrap" style="margin-bottom:12px"></div>
+        <label class="field">
+          <span>Keterangan kendala</span>
+          <textarea id="r-p-skip-note" rows="2" placeholder="mis. Gerbang dikunci, penjaga tidak ada di tempat"></textarea>
+        </label>
+        <p class="hint">Wajib 1 foto kendalanya (gerbang, jalan banjir, dll.), diambil langsung dengan kamera.</p>
+      </div>
+      <div id="r-p-checked">
       <label id="r-p-area-field" class="field hidden">
         <span>Titik lain — ketik sendiri</span>
         <input id="r-p-area" type="text" autocomplete="off" list="r-p-areas" placeholder="mis. Balai Raja Pinggir">
@@ -834,10 +1083,12 @@
         <span>C. Guard tour — yang dicek</span>
         <textarea id="r-p-check" rows="2" placeholder="mis. Pengecekan Vent Cocks dan Warning Sign KP 47+900"></textarea>
       </label>
+      </div>
       <p class="eyebrow">D. Cuaca</p>
       <div id="r-p-weather" class="chips wrap" style="margin-bottom:12px"></div>
       <p class="eyebrow">Jalan</p>
       <div id="r-p-road" class="chips wrap" style="margin-bottom:12px"></div>
+      <div id="r-p-rest">
       <label class="field">
         <span>Kemacetan</span>
         <input id="r-p-traffic" type="text" autocomplete="off">
@@ -858,6 +1109,7 @@
         <span>G. Field interview</span>
         <textarea id="r-p-interview" rows="5"></textarea>
       </label>
+      </div>
     </div>
 
     <!-- Patrol: the start of a shift -- KM awal and its speedometer photo (v41). -->
@@ -930,9 +1182,10 @@
     </div>
     <div id="photo-strip" class="strip"></div>
     <p id="photo-warn" class="warn hidden"></p>
-    <div class="two-up">
-      <button id="take-photo" class="secondary"><svg width="20" height="20" aria-hidden="true"><use href="#i-camera"/></svg>Kamera</button>
-      <button id="pick-gallery" class="secondary"><svg width="20" height="20" aria-hidden="true"><use href="#i-image"/></svg>Galeri</button>
+    <!-- v66: Galeri only for a report dated before SA.RULES_FROM -->
+    <div id="photo-buttons" class="one-up">
+      <button id="take-photo" class="secondary"><svg width="20" height="20" aria-hidden="true"><use href="#i-camera"/></svg><span id="take-photo-text">Ambil foto dengan kamera</span></button>
+      <button id="pick-gallery" class="secondary hidden"><svg width="20" height="20" aria-hidden="true"><use href="#i-image"/></svg>Galeri</button>
     </div>
     <p id="photo-blocker" class="hint"></p>
     </div>
@@ -982,6 +1235,8 @@
          just handed over, so the incoming guards do not re-pick them. -->
     <button id="send-new-shift" class="secondary hidden">Mulai shift berikutnya</button>
     <button id="send-next" class="secondary hidden">Laporan KP berikutnya</button>
+    <button id="send-goods" class="secondary hidden">Kendaraan ini membawa barang</button>
+    <button id="send-gate" class="secondary hidden">Access control berikutnya</button>
     <p id="send-status" class="status" role="status"></p>
     <p id="send-env" class="hint hidden"></p>
     <pre id="send-caption" class="caption"></pre>
@@ -1056,6 +1311,7 @@
 <script src="js/exif.js"></script>
 <script src="js/seal.js"></script>
 <script src="js/db.js"></script>
+<script src="js/backup.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/photo.js"></script>
 <script src="js/xlsx.js"></script>

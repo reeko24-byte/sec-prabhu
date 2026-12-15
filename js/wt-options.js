@@ -92,6 +92,19 @@ SA.WT = {
   ],
   CONDITION_OTHER: 'Lainnya',
 
+  /* Walking in order (v65, rekonsiliasi 10 Dec 2026; Billy, 2026-12-12): from this date a KP report on a
+     segment must be within KP_STEP_MAX metres of the team's last one there today, either direction
+     (100 m apart, plus slack). A longer gap is reported as skipped -- why, with a photo -- before the
+     next KP opens. The first KP of a segment in the day is free.
+     OFF (Billy, 2026-12-15): not confirmed that the order check applies to WT and not only to the patrol
+     officers -- '' switches off the lock, the gap warning and the skip; put a date back here once ARCO
+     confirms. Note KP_STEP_MAX fits the 100 m boundary segments only: on 6, 10/12, 11A, 11B and segment 7
+     from KP 38 ARROW's boundaries are 500 m apart. */
+  SEQUENCE_FROM: '',
+  KP_STEP_MAX: 150,
+  SKIP_REASONS: ['Tidak ada izin masuk / akses ditutup', 'Banjir / rawa / tidak bisa dilalui', 'Hujan lebat',
+    'Menangani LDS / temuan', 'Ancaman keamanan', 'Lainnya'],
+
   /* LDS (leak detection) response -- shared with Patrol later. */
   LDS_RADIUS: '500',
 
@@ -158,6 +171,11 @@ SA.formatKp = function (raw) {
 };
 
 SA.isKpComplete = function (kp) { return /^\d{2}\+\d{3}$/.test(String(kp)); };
+
+/** "25+666" -> 25666 metres; null when not a whole KP. */
+SA.kpMeters = function (kp) {
+  return SA.isKpComplete(kp) ? Number(String(kp).replace('+', '')) : null;
+};
 
 /** Stored tight, printed with a space either side of the plus. */
 SA.kpPrint = function (kp) { return kp ? String(kp).replace('+', ' + ') : ''; };

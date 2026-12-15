@@ -20,7 +20,7 @@
  *   timeStart, timeEnd        'HH:MM' or ''
  *   giat:  supervisi, lokasi, personilGroups [{ place, names: [..] }], entries [{ time, text }],
  *          temuan, eventNote, aght, kendala   (before v60: personil and kegiatan as plain text)
- *   event: where, what, why, groups [{ party, names: [..] }], steps [{ time, text }], closing, demikian
+ *   event: eventType (v68: SA.EVENT_TYPES), where, what, why, groups [{ party, names: [..] }], steps [{ time, text }], closing, demikian
  *   incident (v60): the incident form every team uses (incidentType, otherText, answers, tindakan,
  *          status) plus demikian; zone = the ARCO's area, or the one the PM picked
  *   close (v60): Tutup temuan, as every team
@@ -181,6 +181,9 @@
 
     unitOf: unitOf,
     lines: lines,
+    groupsOf: groupsOf,
+    howLines: howLines,
+    whoText: whoText,
     attendees: attendees,
     hours: hours,
     personilOf: personilOf,
@@ -241,7 +244,9 @@
     eventCaption: function (r) {
       var date = SA.longDate(SA.parseDate(r.date));
       var line = SA.aligner(['Hari/Tgl', 'Pukul']);
-      var out = header(r, eventTitle(r)).concat(['Izin melaporkan,', '', 'WHEN', line('Hari/Tgl', date)]);
+      var out = header(r, eventTitle(r)).concat(['Izin melaporkan,', ''])
+        .concat(r.eventType ? ['Jenis kegiatan : ' + r.eventType, ''] : [])      // v68
+        .concat(['WHEN', line('Hari/Tgl', date)]);
       if (hours(r)) out.push(line('Pukul', hours(r)));
       out.push('', 'WHERE');
       out = out.concat(listed(lines(r.where).length ? lines(r.where) : ['-'], true));
@@ -290,7 +295,7 @@
     label: function (r) {
       if (r.kind === 'incident') return 'Kejadian · ' + SA.secCaption.incidentName(r);
       if (r.kind === 'close') return 'Tutup Temuan · ' + ((r.ref || {}).label || '');
-      if (r.kind === 'event') return 'Kegiatan · ' + (lines(r.what)[0] || '-');
+      if (r.kind === 'event') return (r.eventType && r.eventType !== 'Giat lain' ? r.eventType : 'Kegiatan') + ' · ' + (lines(r.what)[0] || '-');
       return 'Giat · ' + (String(r.supervisi || '').trim() || '-');
     },
 
@@ -322,6 +327,7 @@
         });
         ['temuan', 'eventNote', 'aght', 'kendala'].forEach(function (k) { out[k] = orNihil(d[k]); });
       } else {
+        out.eventType = d.eventType || '';
         ['where', 'what', 'why'].forEach(function (k) { out[k] = String(d[k] || '').trim(); });
         out.groups = groupsOf(d);
         out.steps = (d.steps || []).map(function (s) {
@@ -381,7 +387,8 @@
           col('Jumlah Hadir', 11, 'number', attendees),
           col('Why', 40, 'text', 'why'),
           col('How', 70, 'text', function (r) { return howLines(r).join('\n'); }),
-          col('Penutup', 36, 'text', 'closing')
+          col('Penutup', 36, 'text', 'closing'),
+          col('Jenis', 11, 'center', 'eventType')       // v68: MWT, Visit or Giat lain
         ], tail), { label: SA.mgmtRecords.label, freeze: 3, minPhotos: 2 });
       event.title = theme.title + ' — LAPORAN KEGIATAN';
 

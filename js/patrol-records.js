@@ -14,9 +14,11 @@
  *     pass ('Berangkat'|'Kembali'|'Tambahan'), passNo (1, 2, ..): which check of the
  *       point this shift (v56, listed points from SA.PATROL.TWO_PASS_FROM; else none),
  *     check, weather, road, traffic, crash, gangguanSummary {type: text},
+ *     skipped (v65): true when the point could not be checked -- skipReason (SA.PATROL.SKIP_REASONS),
+ *       skipNote, and a photo of what stopped the crew; it takes the point's pass in the order
  *     patrolResult ('none'|'found'), patrolFinding, followUp, status, fieldInterview
  *   pend (end of shift):
- *     kmStart, kmEnd,
+ *     kmStart, kmEnd,  (points carry skips [{time, reason}] from v65)
  *     points [{name, rawan, time, facility, reason, times, need}]   the list, time '' = not
  *              checked (v27), reason = its justifikasi (v41, required); times = every
  *              check's time, need = 2 from TWO_PASS_FROM (v56): a point checked fewer
@@ -104,16 +106,77 @@
         var hits = (tours || []).filter(function (r) {
           return r.kind === 'patrol' && SA.patrolPointName(r.point || r.area).toLowerCase() === key;
         }).sort(function (a, b) { return String(a.timestamp || '') < String(b.timestamp || '') ? -1 : 1; });
-        var hit = hits[hits.length - 1];
-        return { name: p.name, rawan: p.rawan, time: hit ? String(hit.time || '').slice(0, 5) : '',
+        var hhmm = function (r) { return String(r.time || '').slice(0, 5); };
+        // v65: a skipped pass is not a check -- it keeps its place in the order, with its reason
+        var checks = hits.filter(function (r) { return !r.skipped; });
+        var hit = checks[checks.length - 1];
+        return { name: p.name, rawan: p.rawan, time: hit ? hhmm(hit) : '',
           facility: hit ? hit.facility || '' : '', need: need,
-          times: hits.map(function (r) { return String(r.time || '').slice(0, 5); }) };
+          times: checks.map(hhmm),
+          skips: hits.filter(function (r) { return r.skipped; }).map(function (r) {
+            return { time: hhmm(r), reason: SA.patrolRecords.skipText(r) };
+          }) };
       });
     },
 
     /** Whether a checklist point is done: checked `need` times (an end report before v56: checked once). */
     done: function (p) {
       return Array.isArray(p.times) ? p.times.length >= (p.need || 1) : !!p.time;
+    },
+
+    /** Its passes taken, checked or skipped (v65): what the order counts. */
+    passes: function (p) {
+      return (p.times || []).length + (p.skips || []).length;
+    },
+
+    /** Done or skipped as often as needed: the order moves past it, and it is not "left". */
+    settled: function (p) {
+      return SA.patrolRecords.passes(p) >= (p.need || 1) || SA.patrolRecords.done(p);
+    },
+
+    /** "Akses ditutup — pagar dikunci" */
+    skipText: function (record) {
+      return [trim(record.skipReason), trim(record.skipNote)].filter(Boolean).join(' — ');
+    },
+
+    /**
+     * Checking in order (v65, from SA.PATROL.SEQUENCE_FROM): the listed points a new guard tour may be
+     * at now, as {names: [..], pass: 1|2, next: name}; null when any point may be (before that date, a
+     * list of one, or every pass taken). Going out the list runs from whichever end the shift's first
+     * tour was at (either end before it), coming back the other way; points at one site (SA.PATROL.sites)
+     * open with the first of them.
+     */
+    allowed: function (patrolId, records, shiftDate) {
+      var P = SA.PATROL;
+      if (!P.SEQUENCE_FROM || String(shiftDate || '') < P.SEQUENCE_FROM) return null;
+      var pts = SA.patrolRecords.points(patrolId, records, shiftDate);
+      if (pts.length < 2) return null;
+      var R = SA.patrolRecords;
+      var need = pts[0].need || 1;
+      var index = {};
+      pts.forEach(function (p, i) { index[p.name.toLowerCase()] = i; });
+      var tours = (records || []).filter(function (r) {
+        return r.kind === 'patrol' && index[SA.patrolPointName(r.point || r.area).toLowerCase()] !== undefined;
+      }).sort(function (a, b) { return String(a.timestamp || '') < String(b.timestamp || '') ? -1 : 1; });
+      var first = tours.length ? index[SA.patrolPointName(tours[0].point || tours[0].area).toLowerCase()] : null;
+      // The first tour is at one end (or at a point sharing that end's site): its half gives the direction
+      var forward = first === null || first <= (pts.length - 1) / 2;
+      var pass = pts.every(function (p) { return R.passes(p) >= 1; }) ? 2 : 1;
+      if (pass > need) return null;
+      var order = pts.slice();
+      if (forward !== (pass === 1)) order.reverse();
+      var open = order.filter(function (p) { return R.passes(p) < pass; });
+      if (!open.length) return null;
+      var names = [open[0].name];
+      // Nothing checked yet: either end of the list
+      if (first === null && pass === 1) names.push(pts[pts.length - 1].name);
+      var left = open.map(function (p) { return p.name; });
+      (P.sites || []).forEach(function (site) {
+        if (site.some(function (n) { return names.indexOf(n) !== -1; })) {
+          site.forEach(function (n) { if (left.indexOf(n) !== -1 && names.indexOf(n) === -1) names.push(n); });
+        }
+      });
+      return { names: names, pass: pass, next: open[0].name };
     },
 
     /** Checked, but not as often as needed: once, when going out and coming back are both needed. */
@@ -150,6 +213,7 @@
       }
       if (record.kind === 'incident') return SA.patrolRecords.incident(record);
       if (record.kind === 'pend') return SA.patrolRecords.end(record);
+      if (record.kind === 'social') return SA.patrolRecords.social(record);
       if (record.kind === 'pstart') {
         return head('MULAI SHIFT PATROLI SECURITY PT PRABHU', record).concat(personnel(record))
           // A blank line between sections, as in the guard tour's report
@@ -159,8 +223,55 @@
       return SA.patrolRecords.tour(record);
     },
 
+    /** Picked chips as text, "Lainnya" replaced by what was typed. */
+    picked: function (list, other) {
+      return (list || []).map(function (v) { return v === 'Lainnya' ? trim(other) : v; }).filter(Boolean);
+    },
+
+    /** "Segment 3 KP 12+300", or the segment alone. */
+    socialWhere: function (record) {
+      return 'Segment ' + SA.wtSegmentText(record.socialSegment) + (record.socialKp ? ' KP ' + SA.kpPrint(record.socialKp) : '');
+    },
+
+    /** Sosialisasi (v68): who was told what, where, and how they took it. */
+    social: function (record) {
+      var topics = SA.patrolRecords.picked(record.topics, record.topicOther);
+      return head('LAPORAN SOSIALISASI — PATROLI SECURITY PT PRABHU', record, record.place)
+        .concat(personnel(record))
+        .concat(['', 'B. KENDARAAN : ' + (trim(record.vehicle) || '-'), '', 'C. SOSIALISASI :'])
+        .concat(bullets([
+          ['Pukul', (record.socialTime || '-') + ' WIB'],
+          ['Lokasi', trim(record.place) || '-'],
+          ['Jalur', SA.patrolRecords.socialWhere(record)],
+          ['Sasaran', SA.patrolRecords.picked(record.audience, record.audienceOther).join(', ') || '-'],
+          ['Jumlah', (Number(record.people) || 0) + ' orang'],
+          ['Ditemui', trim(record.keyPerson) || '-']
+        ]))
+        .concat(['', 'D. MATERI :'])
+        .concat(topics.length ? topics.map(function (t) { return '   - ' + t; }) : ['   - -'])
+        .concat(['', 'E. TANGGAPAN : ' + SA.sentence(record.response), '', P.CLOSING]).join('\n');
+    },
+
+    /** A point that could not be checked (v65): where, which pass, why -- the photo shows it. */
+    skip: function (record) {
+      var area = trim(record.area) + (trim(record.area) && rawanOf(record) ? ' (titik rawan)' : '');
+      return head('LAPORAN TITIK PATROLI DILEWATI — PT PRABHU', record, area)
+        .concat(personnel(record))
+        .concat(['', 'B. KENDARAAN : ' + (trim(record.vehicle) || '-'), ''])
+        .concat(['C. TITIK TIDAK DAPAT DICEK :'])
+        .concat(bullets([
+          ['Putaran', SA.patrolRecords.passText(record) || '-'],
+          ['Alasan', trim(record.skipReason) || '-'],
+          ['Keterangan', SA.sentence(record.skipNote) || '-'],
+          ['Cuaca', record.weather || '-'],
+          ['Jalan', record.road || '-']
+        ]))
+        .concat(['', 'Dokumentasi kendala terlampir.', '', P.CLOSING]).join('\n');
+    },
+
     /** One guard-tour checkpoint: the agreed monitoring report. */
     tour: function (record) {
+      if (record.skipped) return SA.patrolRecords.skip(record);
       var summary = record.gangguanSummary || {};
       var area = trim(record.area) + (trim(record.area) && rawanOf(record) ? ' (titik rawan)' : '');
       var lines = head(P.TITLE, record, area)
@@ -230,7 +341,8 @@
         var twice = pts.some(function (p) { return (p.need || 1) > 1; });     // v56, from TWO_PASS_FROM
         var done = pts.filter(R.done);
         var off = pts.filter(function (p) { return p.time && p.facility === 'Tidak Aktif'; });
-        var left = pts.filter(function (p) { return !p.time; });
+        var left = pts.filter(function (p) { return !p.time && !(p.skips || []).length; });
+        var skipped = pts.filter(function (p) { return (p.skips || []).length; });
         var once = pts.filter(R.once);
         var reason = function (p) { return trim(p.reason) ? ' — Justifikasi: ' + trim(p.reason) : ''; };
         lines.push('E. FASILITAS : ' + (pts.length ? done.length + ' dari ' + pts.length + ' titik dicek' +
@@ -241,6 +353,11 @@
           lines.push('   - Belum dicek : ' + (left.length ? '' : P.NIHIL));
           left.forEach(function (p, i) {
             lines.push('     ' + (i + 1) + '. ' + p.name + (p.rawan ? ' (titik rawan)' : '') + reason(p));
+          });
+          lines.push('   - Dilewati (dengan foto) : ' + (skipped.length ? '' : P.NIHIL));
+          skipped.forEach(function (p, i) {
+            lines.push('     ' + (i + 1) + '. ' + p.name + (p.rawan ? ' (titik rawan)' : '') + ' — ' +
+              p.skips.map(function (k) { return 'pukul ' + k.time + ': ' + k.reason; }).join('; '));
           });
           if (twice) {
             lines.push('   - Dicek sekali, belum kembali : ' + (once.length ? '' : P.NIHIL));
@@ -308,8 +425,9 @@
     },
 
     label: function (record) {
-      if (record.kind === 'patrol') return 'Guard Tour · ' + (trim(record.area) || '-');
+      if (record.kind === 'patrol') return (record.skipped ? 'Dilewati · ' : 'Guard Tour · ') + (trim(record.area) || '-');
       if (record.kind === 'pend') return 'Akhir Shift ' + record.shift;
+      if (record.kind === 'social') return 'Sosialisasi · ' + (trim(record.place) || '-');
       if (record.kind === 'pstart') return 'Mulai Shift ' + record.shift + ' · KM ' + (record.kmStart || '-');
       if (record.kind === 'incident') return 'Kejadian · ' + SA.secCaption.incidentName(record);
       if (record.kind === 'lds') return 'LDS · Seg ' + record.ldsSegment + ' KP ' + SA.kpPrint(record.ldsKp);
@@ -324,6 +442,11 @@
       // "SECURITY PATROL - PATROL 5" on every photo (Billy), under the badge.
       var where = 'SECURITY PATROL - ' + teamLabel(report).toUpperCase() + ' · ' + (report.zone || '') +
         ' · Shift ' + report.shift;
+      if (report.kind === 'patrol' && report.skipped) {
+        return ['TITIK DILEWATI' + (report.pass ? ' ' + report.pass.toUpperCase() : '') + ' · ' +
+          (trim(report.area).toUpperCase() || '-'), where,
+          ('Alasan: ' + SA.patrolRecords.skipText(report)).slice(0, 96), crew];
+      }
       if (report.kind === 'patrol') {
         return ['GUARD TOUR' + (report.pass ? ' ' + report.pass.toUpperCase() : '') + ' · ' +
           (trim(report.area).toUpperCase() || '-'), where,
@@ -332,6 +455,11 @@
       if (report.kind === 'pstart') {
         return ['MULAI SHIFT PATROLI · ' + (trim(report.vehicle) || ''), where,
           'KM awal ' + (trim(report.kmStart) || '-'), crew];
+      }
+      if (report.kind === 'social') {
+        return ['SOSIALISASI · ' + (trim(report.place).toUpperCase() || '-'), where,
+          SA.patrolRecords.socialWhere(report) + ' · ' +
+            (SA.patrolRecords.picked(report.audience, report.audienceOther).join(', ') || '-'), crew];
       }
       if (report.kind === 'pend') {
         return ['AKHIR SHIFT PATROLI · ' + (trim(report.vehicle) || ''), where,
@@ -351,9 +479,11 @@
 
     /** What the seal is bound to, in a fixed order. Append only. */
     sealFacts: function (report, timestamp, fix) {
-      var detail = report.kind === 'patrol' ? trim(report.area) + ' ' + trim(report.check)
+      var detail = report.kind === 'patrol' ? trim(report.area) + ' ' +
+          (report.skipped ? 'SKIP ' + SA.patrolRecords.skipText(report) : trim(report.check))
         : report.kind === 'pend' ? trim(report.kmStart) + '-' + trim(report.kmEnd)
         : report.kind === 'pstart' ? 'start ' + trim(report.kmStart)
+        : report.kind === 'social' ? [report.socialTime, trim(report.place), report.socialSegment, report.socialKp].join(' ')
         : report.kind === 'incident' ? SA.secCaption.incidentName(report)
         : report.kind === 'lds' ? [report.ldsSegment, report.ldsKp, report.ldsTime, report.result].join(' ')
         : report.kind === 'close' ? report.closeTime + ' ' + ((report.ref || {}).label || '') : '';
@@ -420,6 +550,11 @@
             }).join('; ');
           }),
           col('Fasilitas Tidak Aktif', 30, 'text', names(off)),
+          col('Dilewati (foto)', 44, 'text', function (r) {
+            return (r.points || []).filter(function (p) { return (p.skips || []).length; }).map(function (p) {
+              return p.name + ': ' + p.skips.map(function (k) { return k.time + ' ' + k.reason; }).join(', ');
+            }).join('; ');
+          }),
           col('Titik Dicek 2x', 11, 'center', ifTwice(count(SA.patrolRecords.done))),
           col('Sekali Saja', 11, 'center', ifTwice(count(once))),
           col('Daftar Sekali Saja', 44, 'text', ifTwice(names(once))),
@@ -443,6 +578,7 @@
           col('Titik Rawan', 10, 'center', function (r) { return rawanOf(r) ? 'Ya' : ''; }),
           col('Kondisi Fasilitas', 14, 'center', 'facility'),
           col('Putaran', 11, 'center', function (r) { return r.pass || ''; }),     // v56: Berangkat / Kembali
+          // v65: a point that could not be checked; its photo shows why (appended columns follow Status)
           col('Pengecekan', 36, 'text', 'check'),
           col('Cuaca', 10, 'center', 'weather'),
           col('Jalan', 10, 'center', 'road'),
@@ -450,7 +586,9 @@
           col('Tabrakan', 16, 'text', function (r) { return trim(r.crash) || P.NIHIL; }),
           col('Temuan', 30, 'text', function (r) { return r.patrolResult === 'found' ? trim(r.patrolFinding) : P.NIHIL; }),
           col('Tindak Lanjut', 30, 'text', 'followUp'),
-          col('Status', 10, 'center', SA.findings.status)
+          col('Status', 10, 'center', SA.findings.status),
+          col('Dilewati', 9, 'center', function (r) { return r.skipped ? 'Ya' : ''; }),
+          col('Alasan Dilewati', 40, 'text', function (r) { return r.skipped ? SA.patrolRecords.skipText(r) : ''; })
         ]),
         build('Kejadian', 'incident', [
           col('Kejadian', 16, 'center', 'incidentType'),
@@ -476,11 +614,22 @@
           col('Shift Lanjut', 34, 'text', function (r) { return (r.nextOfficers || []).join(', '); }),
           col('TNI Lanjut', 18, 'text', 'nextTni')
         ])),
-        build('Update Temuan', 'close', [col('Pukul', 9, 'center', 'closeTime')].concat(SA.findings.closeColumns()))
+        build('Update Temuan', 'close', [col('Pukul', 9, 'center', 'closeTime')].concat(SA.findings.closeColumns())),
+        build('Sosialisasi', 'social', [
+          col('Pukul', 9, 'center', 'socialTime'),
+          col('Lokasi', 26, 'text', 'place'),
+          col('Segment', 10, 'center', function (r) { return SA.wtSegmentText(r.socialSegment); }),
+          col('KP', 10, 'center', function (r) { return r.socialKp ? SA.kpPrint(r.socialKp) : ''; }),
+          col('Sasaran', 26, 'text', function (r) { return SA.patrolRecords.picked(r.audience, r.audienceOther).join(', '); }),
+          col('Jumlah Orang', 10, 'number', function (r) { return Number(r.people) || 0; }),
+          col('Ditemui', 26, 'text', 'keyPerson'),
+          col('Materi', 50, 'text', function (r) { return SA.patrolRecords.picked(r.topics, r.topicOther).join('\n'); }),
+          col('Tanggapan', 40, 'text', 'response')
+        ], { minPhotos: 2 })
       ];
 
       var titles = { 'Guard Tour': 'GUARD TOUR', Kejadian: 'LAPORAN KEJADIAN', LDS: 'LAPORAN LDS',
-        'Akhir Shift': 'LAPORAN AKHIR SHIFT', 'Update Temuan': 'UPDATE TEMUAN' };
+        'Akhir Shift': 'LAPORAN AKHIR SHIFT', 'Update Temuan': 'UPDATE TEMUAN', Sosialisasi: 'LAPORAN SOSIALISASI' };
       return sheets.map(function (sheet) {
         sheet.title = theme.title + ' — ' + titles[sheet.name];
         sheet.subtitle = 'PT Prabhu · ' + (units.join(', ') || '-');

@@ -352,7 +352,10 @@
 
         return Promise.all([compress(canvas, MAX_FILE_BYTES), toBlob(thumbCanvas, 0.6)])
           .then(function (results) {
-            return { blob: results[0], thumb: results[1], width: canvas.width, height: canvas.height };
+            var made = { blob: results[0], thumb: results[1], width: canvas.width, height: canvas.height };
+            // Give the pictures' memory back now, not whenever the browser gets to it: phones are short of it
+            canvas.width = canvas.height = thumbCanvas.width = thumbCanvas.height = 0;
+            return made;
           });
       });
     },

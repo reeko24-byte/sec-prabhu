@@ -35,6 +35,7 @@
     nextOthers: false,   // "Tampilkan pos lain" on the Shift lanjut picker
     photos: [],
     processing: 0,       // photos still being stamped; saving waits for them
+    saving: false,       // a report on its way into the database: no second one from the same form
     lastAddress: null,
     sessionRecords: [],
     sending: null,
@@ -63,12 +64,14 @@
 
   var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   var SCREENS = ['team', 'setup', 'main', 'wt-setup', 'wt-main', 'p-setup', 'p-main', 'o-setup', 'o-main', 'm-setup', 'm-main',
-    'report', 'send', 'list', 'export', 'cases'];
+    'report', 'send', 'list', 'export', 'cases', 'gate'];
 
   function show(name) {
     SCREENS.forEach(function (screen) {
       $('screen-' + screen).classList.toggle('active', screen === name);
     });
+    if (name !== 'report') dropForm();
+    noteAlive();
     window.scrollTo(0, 0);
   }
 
@@ -362,11 +365,10 @@
   $('s-start').addEventListener('click', function () {
     if (this.disabled) return;
     var setup = state.setup;
-    var old = state.session;
+    var old = knownSession('security', { post: setup.post, shift: setup.shift, shiftDate: setup.date });
     /* Changing who is on duty mid-shift is a correction, not a new shift: the
        hourly checks already sent still count towards this shift's report. */
-    var same = old && old.post === setup.post && old.shift === setup.shift &&
-      old.shiftDate === setup.date;
+    var same = !!old;
 
     state.session = {
       id: same ? old.id : 's' + Date.now().toString(36),
@@ -378,7 +380,7 @@
       // What the partner sent from their own phone (see partnerMarks).
       partner: same && old.partner ? old.partner : { hours: {}, incidents: {} }
     };
-    SA.db.setPref('session', state.session);
+    saveSession('security');
     SA.photo.preload(badgeOf(state.session.post));
     renderMain();
     show('main');
@@ -387,6 +389,7 @@
 
   /** A Tutup temuan that had to wait for the start screen. */
   function afterStart() {
+    askPersist();
     if (!pendingClose) return;
     var ref = pendingClose;
     pendingClose = null;
@@ -406,14 +409,68 @@
     return !window_ || now.getTime() > window_.end.getTime() + 60 * 60 * 1000;
   }
 
-  /* Only this shift's reports, through the bySession index -- this runs every
+  /* ── Which shift a report belongs to (v67) ────────────────────────────
+     A shift is its post, shift and date; a patrol's its patrol, shift and date; a WT day its team and date -- not the
+     id the phone made up when Mulai was pressed. Choosing another shift and coming back used to make a NEW id, and
+     every check already sent vanished from the screen and the shift report though it was still on the phone. */
+  function shiftKey(team, s) {
+    if (!s) return '';
+    var day = s.shiftDate || s.date;
+    var parts = team === 'patrol' ? [s.patrolId, s.shift, day]
+      : team === 'walkthrough' ? [s.teamNo, s.date]
+      : team === 'office' ? [s.post, (s.officers || [])[0], day]
+      : team === 'mgmt' ? [s.unit, s.date]
+      : [s.post && SA.canonicalPost(s.post), s.shift, day];
+    return parts.every(Boolean) ? team + '|' + parts.join('|') : '';
+  }
+
+  function inShift(record, session, team) {
+    if (!session) return false;
+    if (record.sessionId === session.id) return true;
+    // A Tutup temuan is filed where the finding was, which can be another post: only its id counts
+    var key = shiftKey(team, session);
+    return record.kind !== 'close' && !!key && (record.team || 'security') === team && shiftKey(team, record) === key;
+  }
+
+  var PAST_SESSIONS = 15;
+  var pastSessions = {};      // per team: { shiftKey: session }, the newest last
+
+  /** The session this phone already has for a shift: the running one, or one it was on before. */
+  function knownSession(team, wanted) {
+    var key = shiftKey(team, wanted);
+    var now = state.sessions[team];
+    return now && shiftKey(team, now) === key ? now : (pastSessions[team] || {})[key] || null;
+  }
+
+  function rememberSession(team) {
+    var past = pastSessions[team] = pastSessions[team] || {};
+    var key = shiftKey(team, state.sessions[team]);
+    if (!key) return;
+    delete past[key];
+    past[key] = state.sessions[team];
+    Object.keys(past).slice(0, -PAST_SESSIONS).forEach(function (k) { delete past[k]; });
+  }
+
+  function saveSession(team) {
+    rememberSession(team);
+    return Promise.all([SA.db.setPref(MODULES[team].prefKey, state.sessions[team]),
+      SA.db.setPref('pastSessions:' + team, pastSessions[team])]).catch(function (error) {
+      toast('Data shift gagal disimpan: ' + describe(error));
+    });
+  }
+
+  /* Only this shift's reports, through the indexes -- this runs every
      minute on the main screen and on every report opened or saved. */
   function loadSessionRecords() {
     var session = currentSession();
     if (!session) { state.sessionRecords = []; return Promise.resolve([]); }
     var team = currentTeam();
-    return SA.db.bySession(session.id).then(function (records) {
-      state.sessionRecords = records.filter(function (r) { return (r.team || 'security') === team; });
+    var day = SA.parseDate(session.shiftDate || session.date);
+    function near(n) { return SA.dateOf(new Date(day.getFullYear(), day.getMonth(), day.getDate() + n)); }
+    return SA.db.ofShift(session.id, near(-1), near(2)).then(function (records) {
+      state.sessionRecords = records.filter(function (r) {
+        return (r.team || 'security') === team && inShift(r, session, team);
+      });
       return state.sessionRecords;
     });
   }
@@ -447,7 +504,7 @@
   function setPartnerMark(group, key, name) {
     var marks = partnerMarks()[group];
     if (name) marks[key] = name; else delete marks[key];
-    SA.db.setPref('session', state.session);
+    saveSession('security');
   }
 
   /** Tapping a mark steps through the partners and back to none. */
@@ -624,13 +681,18 @@
         '. Buat laporan shift lagi?')) return;
     openReport('shift');
   });
+  $('go-gate').addEventListener('click', openGate);
+  $('gate-back').addEventListener('click', function () { goMain(); });
   $('go-access').addEventListener('click', function () { openReport('access'); });
   $('go-body').addEventListener('click', function () { openReport('body'); });
+  $('go-vehicle').addEventListener('click', function () { openReport('vehicle'); });
+  $('go-visit').addEventListener('click', function () { openReport('event'); });
 
   /* ── 4. One report ──────────────────────────────────────────────────── */
 
   var TITLES = { check: 'Pengecekan', incident: 'Laporan Kejadian', shift: 'Laporan Shift',
-    access: 'Access Control', body: 'Body Check', wtkp: 'Laporan KP', lds: 'Laporan LDS',
+    access: 'Access Control Barang', body: 'Screening Personil', vehicle: 'Access Control Kendaraan',
+    social: 'Sosialisasi', wtkp: 'Laporan KP', lds: 'Laporan LDS',
     close: 'Tutup Temuan', patrol: 'Guard Tour', pend: 'Akhir Shift Patroli', office: 'Laporan Harian',
     pstart: 'Mulai Shift — KM Awal', giat: 'Laporan Giat', event: 'Laporan Kegiatan' };
   /* ── Security Perkantoran: start of day ─────────────────────────────── */
@@ -673,9 +735,9 @@
     if (this.disabled) return;
     var setup = state.oSetup;
     var today = SA.dateOf(new Date());
-    var old = state.sessions.office;
     // Same officer, post and day: a correction -- the visitors already counted stay.
-    var same = old && old.post === setup.post && old.officers[0] === setup.officer && old.date === today;
+    var old = knownSession('office', { post: setup.post, officers: [setup.officer], date: today });
+    var same = !!old;
     state.sessions.office = {
       id: same ? old.id : 'o' + Date.now().toString(36),
       post: setup.post,
@@ -686,7 +748,7 @@
       date: today,
       visits: same ? (old.visits || []) : []
     };
-    SA.db.setPref('officeSession', state.sessions.office);
+    saveSession('office');
     SA.photo.preload(badgeOf(setup.post));
     renderOfficeMain();
     show('o-main');
@@ -757,7 +819,7 @@
     if (officeDayOver()) return;
     var s = state.sessions.office;
     s.visits = (s.visits || []).concat([hhmm(new Date())]);
-    SA.db.setPref('officeSession', s);
+    saveSession('office');
     renderVisitors();
   });
   $('o-minus').addEventListener('click', function () {
@@ -766,7 +828,7 @@
     if (!s.visits || !s.visits.length) return;
     if (!confirm('Hapus tamu terakhir (pukul ' + s.visits[s.visits.length - 1] + ')?')) return;
     s.visits = s.visits.slice(0, -1);
-    SA.db.setPref('officeSession', s);
+    saveSession('office');
     renderVisitors();
   });
 
@@ -913,6 +975,102 @@
     SA.db.setPref(keptPhotosKey(team, kind), null);
   }
 
+  /* ── The form on screen, kept until Simpan (v67) ──────────────────────
+     Android ends the browser when the camera or WhatsApp needs its memory, and a form that lived only on the screen
+     went with it, photos included. Every form is written down as it is filled in and opened again at the next
+     start -- into the second copy (backup.js), not the database: a typing pause must not be a moment it can break at. (Security Perkantoran's and Manajemen's long forms have their own way: the kept drafts above.)
+       form        { uid, at, team, kind, sessionId, redo, touched, draft, fields, others }
+       formPhotos  { uid, photos }                                                         */
+  var FORM_KEYS = ['form', 'formPhotos'];
+  var formStore = SA.backup.ready ? {
+    put: SA.backup.putNote,
+    get: SA.backup.getNote,
+    drop: function (uid) {
+      return SA.backup.getNote('form').then(function (form) {
+        if (form && form.uid !== uid) return;         // another tab's by now
+        return Promise.all(FORM_KEYS.map(SA.backup.dropNote));
+      });
+    }
+  } : {
+    put: function (key, value) { return SA.db.setPref(key, value); },
+    get: function (key) { return SA.db.getPref(key, null); },
+    drop: function (uid) { return SA.db.dropForm(uid, FORM_KEYS); }
+  };
+  var FORM_MAX_AGE = 10 * 60 * 60 * 1000;      // a longer gap is another shift: its hour and place are no longer true
+  var FORM_EMPTY_AGE = 15 * 60 * 1000;         // nothing filled in yet: only worth reopening right after a crash
+  var formTimer = null;
+  var formSig = '';
+  var formStart = '';      // the form as it opened, to know whether anything was filled in
+  var formUid = '';        // the form this tab has written down, '' when none
+
+  /** Every named part of the form on screen: what is typed in it and whether it is shown. */
+  function formFields() {
+    var parts = {};
+    [FORMS[state.draft.kind][0], 'r-finding'].forEach(function (id) {
+      Array.prototype.forEach.call($(id).querySelectorAll('[id]'), function (e) {
+        parts[e.id] = { hidden: e.classList.contains('hidden') };
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) parts[e.id].value = e.value;
+      });
+    });
+    return parts;
+  }
+
+  function saveForm(now) {
+    var d = state.draft;
+    if (!d || !d.uid || state.saving || keptFields(d) || !$('screen-report').classList.contains('active')) return;
+    formUid = d.uid;
+    var sig = photoSigOf(state.photos);
+    if (sig !== formSig) {
+      formSig = sig;
+      formStore.put('formPhotos', { uid: d.uid, photos: state.photos.map(function (p) {
+        return Object.assign({}, p, { url: null });
+      }) }).catch(function () { formSig = ''; });     // storage full: tried again at the next change
+    }
+    clearTimeout(formTimer);
+    function write() {
+      if (state.draft !== d || state.saving) return;
+      var taken = state.photos.some(function (p) { return p.source !== 'start'; });
+      formStore.put('form', { uid: d.uid, at: Date.now(), team: d.team, kind: d.kind, sessionId: d.session.id,
+        redo: redoStart, touched: taken || JSON.stringify(d) !== formStart, draft: d, fields: formFields(),
+        others: state.nextOthers }).catch(function () {});
+    }
+    if (now) write(); else formTimer = setTimeout(write, 400);
+  }
+
+  function dropForm() {
+    if (!formUid || state.saving) return;
+    var uid = formUid;
+    formUid = '';
+    formSig = '';
+    clearTimeout(formTimer);
+    formStore.drop(uid).catch(function () {});
+  }
+
+  /** At start: opens the form the app died with. False when there is none, or it is of another shift. */
+  function reopenForm() {
+    return Promise.all([formStore.get('form'), formStore.get('formPhotos'), SA.db.getPref('savedForms', [])]).then(function (got) {
+      var form = got[0];
+      if (!form) return false;
+      // Saved already, and died before the form was cleared
+      if ((got[2] || []).some(function (f) { return f.uid === form.uid; })) {
+        formStore.drop(form.uid).catch(function () {});
+        return false;
+      }
+      var session = state.sessions[form.team];
+      var age = Date.now() - form.at;
+      if (form.team !== state.team || !FORMS[form.kind] || !session || session.id !== form.sessionId ||
+          !moduleOf(form.team).fresh(session) || age > (form.touched ? FORM_MAX_AGE : FORM_EMPTY_AGE)) {
+        formStore.drop(form.uid).catch(function () {});
+        if (form.touched) toast('Laporan yang belum disimpan dari shift sebelumnya dibuang.');
+        return false;
+      }
+      form.photos = got[1] && got[1].uid === form.uid ? got[1].photos || [] : [];
+      redoStart = !!form.redo;
+      openReport(form.kind, null, null, null, form);
+      return true;
+    }).catch(function () { return false; });
+  }
+
   /* A report kept from an earlier day or shift: send it now, or throw it away
      -- asked once per app start, never silently lost (code review, v26). */
   var keptOffered = {};
@@ -973,10 +1131,10 @@
     if (this.disabled) return;
     var setup = state.mSetup;
     var today = SA.dateOf(new Date());
-    var old = state.sessions.mgmt;
     var unit = SA.mgmtRecords.unitOf(setup.unit);
     // Same unit, same day: names corrected -- the reports kept so far stay with it.
-    var same = old && old.unit === setup.unit && old.date === today;
+    var old = knownSession('mgmt', { unit: setup.unit, date: today });
+    var same = !!old;
     state.sessions.mgmt = {
       id: same ? old.id : 'm' + Date.now().toString(36),
       unit: setup.unit,
@@ -985,7 +1143,7 @@
       date: today,
       shiftDate: today
     };
-    SA.db.setPref('mgmtSession', state.sessions.mgmt);
+    saveSession('mgmt');
     renderMgmtMain();
     show('m-main');
     afterStart();
@@ -998,7 +1156,7 @@
   /* ── Manajemen: the day ─────────────────────────────────────────────── */
 
   var MGMT_SUBS = { giat: 'Supervisi hari ini, A sampai J',
-    event: 'Satu kegiatan · When, Where, What, Who, Why, How' };
+    event: 'MWT, visit atau giat lain · 5W1H' };
 
   function renderMgmtMain() {
     var s = state.sessions.mgmt;
@@ -1056,7 +1214,7 @@
       Object.assign(d, { supervisi: '', lokasi: '', personilGroups: [blankPersonil()], entries: [{ time: '', text: '' }],
         temuan: '', eventNote: '', aght: '', kendala: '' });
     } else if (kind === 'event') {
-      Object.assign(d, { where: '', what: '', why: '', closing: MG.CLOSING, demikian: MG.DEMIKIAN.event,
+      Object.assign(d, { eventType: '', where: '', what: '', why: '', closing: MG.CLOSING, demikian: MG.DEMIKIAN.event,
         groups: [{ party: '', names: '' }], steps: [{ time: '', text: '' }] });
     } else {
       // v60: an incident on the form every team uses (the PM picks the area), or Tutup temuan
@@ -1079,7 +1237,21 @@
   }
 
   function fillGiat() { fillFields(GIAT_FIELDS); renderTimeMode('m'); renderPersonil(); renderEntries(); }
-  function fillEvent() { fillFields(EVENT_FIELDS); renderTimeMode('e'); renderGroups(); renderSteps(); }
+  function fillEvent() {
+    fillFields(EVENT_FIELDS);
+    renderChoice($('r-e-type'), SA.EVENT_TYPES.map(function (t) { return { value: t, text: t }; }), state.draft.eventType,
+      function (value) { state.draft.eventType = value; updateReport(); });
+    renderTimeMode('e');
+    renderGroups();
+    renderSteps();
+  }
+
+  /* The same form for a Security post (v68): plain words, the post already known, no kept draft. */
+  var EVENT_WORDS = {
+    mgmt: { when: 'When — pukul', what: 'What', who: 'Who — per pihak, nama satu per baris', why: 'Why', how: 'How — urutan kejadian' },
+    security: { when: 'Pukul', what: 'Kegiatan', who: 'Yang hadir — per pihak, nama satu per baris', why: 'Tujuan (opsional)',
+      how: 'Urutan kegiatan (opsional)' }
+  };
 
   function renderGiatFields() {
     var d = state.draft;
@@ -1099,8 +1271,12 @@
 
   function renderEventFields() {
     var d = state.draft;
+    var words = EVENT_WORDS[d.team];
+    Object.keys(words).forEach(function (k) { $('r-e-' + k + '-label').textContent = words[k]; });
+    $('r-e-where-field').classList.toggle('hidden', d.team !== 'mgmt');
+    $('r-e-mgmt').classList.toggle('hidden', d.team !== 'mgmt');
     fillEvent();
-    restoreKept(d, function (fields) { Object.assign(d, oldTimeMode(fields)); fillEvent(); });
+    if (keptFields(d)) restoreKept(d, function (fields) { Object.assign(d, oldTimeMode(fields)); fillEvent(); });
   }
 
   /** A draft kept before v60 has no timeMode: a start with no end meant "s/d selesai" then. */
@@ -1473,9 +1649,9 @@
     if (this.disabled) return;
     var setup = state.wtSetup;
     var today = SA.dateOf(new Date());
-    var old = state.wtSession;
     // Same team, same day: a correction (people or route), not a new day.
-    var same = old && old.teamNo === setup.teamNo && old.date === today;
+    var old = knownSession('walkthrough', { teamNo: setup.teamNo, date: today });
+    var same = !!old;
     state.wtSession = {
       id: same ? old.id : 'w' + Date.now().toString(36),
       teamNo: setup.teamNo,
@@ -1484,7 +1660,7 @@
       date: today,
       officers: setup.officers.slice()
     };
-    SA.db.setPref('wtSession', state.wtSession);
+    saveSession('walkthrough');
     SA.photo.preload(SA.wtBadge(setup.teamNo));
     renderWtMain();
     show('wt-main');
@@ -1680,10 +1856,10 @@
   $('p-start').addEventListener('click', function () {
     if (this.disabled) return;
     var setup = state.pSetup;
-    var old = state.sessions.patrol;
     var u = SA.patrolUnit(setup.patrolId);
     // Same patrol, shift and date: a correction, not a new shift.
-    var same = old && old.patrolId === setup.patrolId && old.shift === setup.shift && old.shiftDate === setup.date;
+    var old = knownSession('patrol', { patrolId: setup.patrolId, shift: setup.shift, shiftDate: setup.date });
+    var same = !!old;
     // A new shift begins with its KM awal and speedometer photo (v41, Billy
     // 2026-10-20); a correction of a started shift does not ask again.
     var started = same && old.started !== false;
@@ -1701,7 +1877,7 @@
       started: started,
       fieldInterview: same && old.fieldInterview ? old.fieldInterview : P.FIELD_INTERVIEW
     };
-    SA.db.setPref('patrolSession', state.sessions.patrol);
+    saveSession('patrol');
     SA.photo.preload(SA.patrolBadge(setup.patrolId));
     renderPatrolMain();
     show('p-main');
@@ -1758,8 +1934,11 @@
         ? (points.length - left.length) + ' dari ' + points.length + ' titik dicek' + (twice ? ' 2×' : '')
         : tours.length + ' titik') +
         (last ? ' · terakhir ' + String(last.time).slice(0, 5) : ' · belum ada shift ini');
-      renderPointsLeft(left, s);
+      renderPointsLeft(points.filter(function (p) { return !SA.patrolRecords.settled(p); }), s,
+        SA.patrolRecords.allowed(s.patrolId, records, s.shiftDate), points);
       var ended = records.filter(function (r) { return r.kind === 'pend'; }).length;
+      var talks = records.filter(function (r) { return r.kind === 'social'; }).length;
+      $('go-social-sub').textContent = talks ? talks + ' dikirim shift ini' : 'Ke warga di sekitar jalur';
       $('go-pend-sub').textContent = ended ? 'Sudah dikirim' : 'KM akhir, titik belum dicek';
       return light ? null : SA.db.all();
     }).then(function (all) {
@@ -1771,7 +1950,7 @@
    * The checkpoints not yet checked this shift (Billy, 2026-10-05): a notice,
    * never a block. Amber in the shift's last two hours and after it.
    */
-  function renderPointsLeft(left, s) {
+  function renderPointsLeft(left, s, open, all) {
     var box = $('p-points');
     box.innerHTML = '';
     box.classList.toggle('hidden', !left.length);
@@ -1783,9 +1962,18 @@
     title.textContent = (SA.patrolTwoPass(s.shiftDate) ? 'Belum dicek 2× (berangkat dan kembali) shift ini ('
       : 'Belum dicek shift ini (') + left.length + ')';
     box.appendChild(title);
-    var list = document.createElement('ul');
+    if (open) {
+      // v65: the order -- which point is next
+      var next = document.createElement('p');
+      next.className = 'next-point';
+      next.textContent = 'Berikutnya (' + (open.pass === 1 ? 'berangkat' : 'kembali') + '): ' + open.names.join(' / ');
+      box.appendChild(next);
+    }
+    // Numbered as on the patrol's route list (the order sent to the crews, 13 Dec 2026)
+    var list = document.createElement('ol');
     left.forEach(function (p) {
       var item = document.createElement('li');
+      if (all && all.indexOf(p) !== -1) item.value = all.indexOf(p) + 1;
       item.textContent = p.name + (SA.patrolRecords.once(p) ? ' — kembali belum (berangkat ' + p.times.join(', ') + ')' : '');
       if (p.rawan) {
         var tag = document.createElement('span');
@@ -1801,6 +1989,7 @@
   $('p-edit').addEventListener('click', function () { openPatrolSetup(); });
   $('go-patrol').addEventListener('click', function () { openReport('patrol'); });
   $('go-p-lds').addEventListener('click', function () { openReport('lds'); });
+  $('go-social').addEventListener('click', function () { openReport('social'); });
   $('go-pend').addEventListener('click', function () {
     var sent = latestRecord('pend', null);
     if (sent && !confirm('Laporan akhir shift sudah dikirim pukul ' + String(sent.time).slice(0, 5) +
@@ -1821,6 +2010,8 @@
       reporter: s.officers[0] || '',
       // guard tour: a point on the patrol's list, or a typed area
       point: '', typing: false, area: '', facility: '', check: '',
+      // v65: the point could not be checked -- skipped with a reason and a photo
+      skipped: false, skipReason: '', skipNote: '',
       weather: P.weather[0], road: P.road[0], traffic: P.NIHIL, crash: P.NIHIL,
       gangguanSummary: {}, patrolResult: 'none', patrolFinding: '',
       fieldInterview: s.fieldInterview || P.FIELD_INTERVIEW,
@@ -1832,6 +2023,9 @@
       // LDS, as Walkthrough's -- any segment, the patrol's first by default
       routeId: null, ldsTime: hhmm(now), ldsSegment: SA.patrolFirstSegment(s.patrolId), ldsKp: '',
       landmark: '', radius: W.LDS_RADIUS, result: 'none', finding: '',
+      // Sosialisasi (v68)
+      socialTime: hhmm(now), place: '', socialSegment: SA.patrolFirstSegment(s.patrolId), socialKp: '',
+      audience: [], audienceOther: '', people: '', keyPerson: '', topics: [], topicOther: '', response: '',
       // findings and closing
       followUp: '', status: 'Open', closeTime: hhmm(now), ref: ref || null
     };
@@ -1871,15 +2065,31 @@
     $('r-p-pass').textContent = pass ? 'Laporan ini: pengecekan ke-' + pass.n + ' · ' + pass.name +
       (pass.n === 1 ? ' — titik ini dicek lagi saat kembali, dengan foto baru' : '') : '';
     $('r-p-pass').classList.toggle('hidden', !pass);
+    // Checking in order (v65): only the next point (and its site) opens; a point that cannot be
+    // checked is skipped with a reason and a photo, which opens the one after it.
+    var open = SA.patrolRecords.allowed(d.patrolId, state.sessionRecords, d.shiftDate);
+    if (open && d.point && open.names.indexOf(d.point) === -1) { d.point = ''; d.facility = ''; d.skipped = false; }
+    $('r-p-lock').textContent = open ? 'Urutan titik: ' + (open.pass === 1 ? 'berangkat' : 'kembali') +
+      ' — berikutnya ' + open.names.join(' / ') + '. Titik lain terbuka setelah ini dicek atau dilewati.' : '';
+    $('r-p-lock').classList.toggle('hidden', !open);
     var box = $('r-p-points');
     box.innerHTML = '';
     var typing = d.point === '' && d.typing;
-    points.forEach(function (p) {
+    points.forEach(function (p, i) {
       var row = document.createElement('button');
       row.type = 'button';
+      var locked = !!open && open.names.indexOf(p.name) === -1;
+      row.disabled = locked;
+      if (locked) row.classList.add('locked');
+      else if (open && !SA.patrolRecords.settled(p)) row.classList.add('next');
       row.setAttribute('aria-pressed', String(d.point === p.name));
       var name = document.createElement('span');
-      name.textContent = p.name;
+      name.className = 'point-name';
+      var no = document.createElement('b');
+      no.className = 'point-no';
+      no.textContent = (i + 1) + '.';         // the number on the route list the crews were sent
+      name.appendChild(no);
+      name.appendChild(document.createTextNode(p.name));
       if (p.rawan) {
         var tag = document.createElement('span');
         tag.className = 'tag-rawan';
@@ -1888,9 +2098,12 @@
       }
       var when = document.createElement('small');
       when.className = SA.patrolRecords.done(p) ? 'done' : '';
-      when.textContent = p.time ? p.times.map(function (t) { return '✓ ' + t; }).join(' · ') +
+      var skips = (p.skips || []).map(function (k) { return '✕ ' + k.time + ' dilewati'; });
+      when.textContent = (p.time ? p.times.map(function (t) { return '✓ ' + t; }).join(' · ') +
         (SA.patrolRecords.once(p) ? ' · kembali belum' : '') +
-        (p.facility === 'Tidak Aktif' ? ' · Tidak Aktif' : '') : 'belum';
+        (p.facility === 'Tidak Aktif' ? ' · Tidak Aktif' : '') : skips.length ? '' : 'belum') +
+        (skips.length ? (p.time ? ' · ' : '') + skips.join(' · ') : '') +
+        (locked ? ' · terkunci' : open && !SA.patrolRecords.settled(p) ? ' · berikutnya' : '');
       row.appendChild(name);
       row.appendChild(when);
       row.addEventListener('click', function () { pickPatrolPoint(p.name); });
@@ -1906,16 +2119,33 @@
     other.addEventListener('click', function () { pickPatrolPoint(null); });
     box.appendChild(other);
     $('r-p-area-field').classList.toggle('hidden', !(typing || !points.length));
+    // Checked, or skipped: only a listed point can be skipped
+    var canSkip = d.point !== '' && SA.rulesOn(d);
+    $('r-p-mode-field').classList.toggle('hidden', !canSkip);
+    if (!canSkip) d.skipped = false;
+    renderChoice($('r-p-mode'), [{ value: false, text: 'Dicek' }, { value: true, text: 'Tidak bisa dicek — lewati', warn: true }],
+      d.skipped, function (value) { state.draft.skipped = value; renderPatrolSkip(); updateReport(); });
+    renderPatrolSkip();
     $('r-p-facility-field').classList.toggle('hidden', d.point === '');
     // Nothing picked for the crew: Aktif or Tidak Aktif is a tap at each point.
     renderChoice($('r-p-facility'), P.FACILITY_STATES.map(function (v) { return { value: v, text: v }; }),
       d.facility, function (value) { state.draft.facility = value; updateReport(); });
   }
 
+  /** Skipped (v65): its reason and note instead of the check, the facility and the rest. */
+  function renderPatrolSkip() {
+    var d = state.draft;
+    $('r-p-skip-box').classList.toggle('hidden', !d.skipped);
+    $('r-p-checked').classList.toggle('hidden', d.skipped);
+    $('r-p-rest').classList.toggle('hidden', d.skipped);
+    renderChoice($('r-p-skip-reason'), P.SKIP_REASONS.map(function (r) { return { value: r, text: r }; }),
+      d.skipReason, function (value) { state.draft.skipReason = value; updateReport(); });
+  }
+
   /** A point from the list (its name is the area), or null to type one. */
   function pickPatrolPoint(name) {
     var d = state.draft;
-    if ((name || '') !== d.point) d.facility = '';   // another point: look again
+    if ((name || '') !== d.point) { d.facility = ''; d.skipped = false; }   // another point: look again
     d.point = name || '';
     d.typing = !name;
     d.area = name || String($('r-p-area').value).trim();
@@ -1929,6 +2159,7 @@
     d.gangguanSummary = gangguanSummary();
     $('r-p-area').value = '';
     $('r-p-check').value = '';
+    $('r-p-skip-note').value = '';
     $('r-p-traffic').value = d.traffic;
     $('r-p-crash').value = d.crash;
     $('r-p-finding').value = '';
@@ -1973,6 +2204,9 @@
     pickPatrolPoint(match.name);
   });
   wireText('r-p-check', 'check');
+  wireText('r-p-skip-note', 'skipNote');
+  wireText('r-missed-note', 'missedNote');
+  wireText('r-wt-skip-note', 'skipNote');
   wireText('r-p-traffic', 'traffic');
   wireText('r-p-crash', 'crash');
   wireText('r-p-finding', 'patrolFinding');
@@ -1987,7 +2221,7 @@
     var s = state.sessions.patrol;
     if (s && record.fieldInterview && s.fieldInterview !== record.fieldInterview) {
       s.fieldInterview = record.fieldInterview;
-      SA.db.setPref('patrolSession', s);
+      saveSession('patrol');
     }
   }
 
@@ -2046,6 +2280,13 @@
     // The checklist, from this shift's guard tours. Unchecked points are
     // named in the report; sending is never blocked by them (Billy).
     var left = d.points.filter(function (p) { return !SA.patrolRecords.done(p); });
+    // A point skipped on the way (v65) already has its reason, with a photo: it starts the justification
+    left.forEach(function (p) {
+      if (!String(d.reasons[p.name] || '').trim() && (p.skips || []).length) {
+        d.reasons[p.name] = 'Dilewati ' + p.skips.map(function (k) { return 'pukul ' + k.time + ' (' + k.reason + ')'; })
+          .join(', ') + ', foto terlampir';
+      }
+    });
     $('r-pend-points-note').textContent = left.length
       ? left.length + ' dari ' + d.points.length + ' titik belum dicek' +
         (SA.patrolTwoPass(d.shiftDate) ? ' 2× (berangkat dan kembali)' : '') +
@@ -2139,6 +2380,8 @@
       reporter: s.officers[0] || '',
       segment: route.segments[0],
       kp: '',
+      // v65: a stretch that could not be walked (SA.wtRecords.gap)
+      skipped: false, skipFrom: '', skipReason: '', skipNote: '',
       condition: W.conditions[0].label,
       other: '',
       extraNote: '',          // Aman, with a line for the group (v50)
@@ -2187,8 +2430,9 @@
     options.forEach(function (o) {
       var chip = document.createElement('button');
       chip.type = 'button';
-      chip.className = 'chip';
+      chip.className = 'chip' + (o.warn ? ' warn' : '');   // warn: a choice that reports a problem, amber when picked
       chip.textContent = o.text;
+      if (o.icon) chip.insertAdjacentHTML('afterbegin', '<svg width="22" height="22" aria-hidden="true"><use href="#' + o.icon + '"/></svg>');
       chip.setAttribute('aria-pressed', String(o.value === current));
       chip.addEventListener('click', function () {
         onPick(o.value);
@@ -2215,6 +2459,28 @@
     });
     renderWtNote();
     renderWtAssets();
+    renderWtGap();
+  }
+
+  /** Walking in order (v65): too far from the team's last KP on this segment today -- skip it, or fix the KP. */
+  function renderWtGap() {
+    var d = state.draft;
+    if (!d || d.kind !== 'wtkp') return;
+    var gap = SA.wtRecords.gap(d, state.sessionRecords);
+    d.skipFrom = gap ? gap.last : '';
+    if (!gap) d.skipped = false;
+    $('r-wt-gap-box').classList.toggle('hidden', !gap);
+    $('r-wt-gap').textContent = gap ? 'KP terakhir tim di segment ini hari ini: ' + SA.kpPrint(gap.last) + ' — ' +
+      'berjarak ' + gap.gap + ' m (paling jauh ' + W.KP_STEP_MAX + ' m). Kirim dulu KP di antaranya, atau ' +
+      'laporkan KP ' + SA.kpPrint(gap.last) + ' s/d ' + SA.kpPrint(d.kp) + ' tidak dapat dilalui.' : '';
+    renderChoice($('r-wt-mode'), [{ value: false, text: 'Perbaiki KP' },
+      { value: true, text: 'Tidak dapat dilalui — lewati', warn: true }], d.skipped, function (value) {
+      state.draft.skipped = value; renderWtGap(); updateReport();
+    });
+    $('r-wt-skip-box').classList.toggle('hidden', !d.skipped);
+    $('r-wt-normal').classList.toggle('hidden', !!d.skipped);
+    renderChoice($('r-wt-skip-reason'), W.SKIP_REASONS.map(function (r) { return { value: r, text: r }; }),
+      d.skipReason, function (value) { state.draft.skipReason = value; updateReport(); });
   }
 
   /** The sentence that will actually be sent, under the choice that makes it. */
@@ -2257,6 +2523,7 @@
       this.value = formatted;
       this.setSelectionRange(formatted.length, formatted.length);
       state.draft[key] = formatted;
+      if (key === 'kp') renderWtGap();
       updateReport();
     });
   }
@@ -2288,6 +2555,7 @@
   $('r-wt-seg').addEventListener('change', function () {
     if (!state.draft) return;
     state.draft.segment = this.value;
+    renderWtGap();
     updateReport();
   });
   $('r-lds-seg').addEventListener('change', function () {
@@ -2328,6 +2596,8 @@
       bko: session.bko,
       reporter: session.officers[0] || '',
       hour: kind === 'check' ? (hour != null ? hour : defaultHour(session, now)) : null,
+      // v65: the hour could not be checked -- why, with a photo
+      missed: false, missedReason: '', missedNote: '',
       incidentType: '',
       otherText: '',
       answers: { bilamana: 'Pukul ' + hhmm(now) + ' WIB' },
@@ -2336,13 +2606,18 @@
       nextOfficers: [],
       nextBko: '',
       finalSituation: S.FINAL_SITUATION,
-      direction: S.accessDirections[0],
+      // Access Control (v68): the way is always picked, never assumed
+      direction: '',
       accessTime: hhmm(now),
-      from: session.post,
-      to: '',
-      approvedBy: '',
-      // Body check: done at shift change, so Pukul starts at the nearer one.
-      bodyTime: SA.hourText(nearestChange(session, now)),
+      from: '', to: '', approvedBy: '',
+      items: [blankItem()], manifestNo: '', carriedBy: '', carrier: '', plate: '',
+      bodyTime: hhmm(now),
+      category: '', people: '1', peopleSet: false, names: '', company: '', purpose: '', visiting: '', method: '',
+      vehicleTime: hhmm(now), vehicleType: '', driver: '', passengers: '0',
+      mirror: '', mirrorReason: '', mirrorNote: '', vehicleFinding: '',
+      // Giat / MWT / Visit (v68): the Manajemen's Laporan Kegiatan, at this post
+      eventType: '', timeMode: 'one', timeStart: hhmm(now), timeEnd: '', where: session.post, what: '', why: '',
+      closing: SA.MGMT.CLOSING, demikian: '', groups: [{ party: '', names: '' }], steps: [{ time: '', text: '' }],
       bodyResult: 'none',
       bodyFinding: '',
       // A finding's Tindak lanjut and Status, and the close report (findings.js).
@@ -2353,18 +2628,6 @@
     };
   }
 
-  /** The shift change nearest to now: this shift's start hour or its end hour.
-      The outgoing crew (near the end) and the incoming crew (near the start)
-      both get the right default. */
-  function nearestChange(session, now) {
-    var shift = SA.shiftById(session.shift);
-    var start = SA.shiftHourDate(session.shiftDate, shift.start).getTime();
-    var end = SA.shiftHourDate(session.shiftDate, shift.end).getTime();
-    return Math.abs(now.getTime() - start) <= Math.abs(end - now.getTime()) ? shift.start : shift.end;
-  }
-
-
-
   /** `ref` only for 'close': the finding being closed (SA.findings.refOf). */
   /* Every report kind: its form section and what fills it. A new kind is one
      line here (and its section in index.html). */
@@ -2374,6 +2637,8 @@
     shift:    ['r-shift',    renderShiftFields],
     access:   ['r-access',   renderAccessFields],
     body:     ['r-body',     renderBodyFields],
+    vehicle:  ['r-vehicle',  renderVehicleFields],
+    social:   ['r-social',   renderSocialFields],
     wtkp:     ['r-wtkp',     renderWtKpFields],
     lds:      ['r-lds',      renderLdsFields],
     close:    ['r-close',    renderCloseFields],
@@ -2390,7 +2655,9 @@
   var pendingClose = null;
 
   /** `keptSession`: an earlier day's session whose kept report is being sent. */
-  function openReport(kind, hour, ref, keptSession) {
+  /** `form`: one the app died with (reopenForm); it goes back as it was. */
+  /** `start`: fields already known when it opens (the goods of a vehicle just reported). */
+  function openReport(kind, hour, ref, keptSession, form, start) {
     var session = keptSession || currentSession();
     var module = moduleOf(currentTeam());
     var redo = redoStart && kind === 'pstart';
@@ -2409,7 +2676,7 @@
        KM awal); anything else -- Mulai shift, guard tour, kejadian, LDS -- goes to the start screen with the shift
        of now (v61, Billy 2026-11-24: a phone kept SORE 22 Nov and filed the 23rd's whole patrol under it). A shift
        never started is over for everything. */
-    if (currentTeam() === 'patrol' && !keptSession && !redo && sessionOver(session, new Date()) &&
+    if (currentTeam() === 'patrol' && !keptSession && !redo && !form && sessionOver(session, new Date()) &&
         (!patrolStarted(session) || (kind !== 'pend' && kind !== 'close'))) {
       var which = 'Shift ' + session.shift + ' ' + SA.longDate(SA.parseDate(session.shiftDate)).toLowerCase();
       if (!patrolStarted(session)) {
@@ -2440,11 +2707,14 @@
 
     loadSessionRecords().then(function () {
       state.draft = module.draft(kind, session, now, hour, ref);
+      state.draft.uid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      if (start) Object.assign(state.draft, start);
+      if (form) Object.assign(state.draft, form.draft);
       state.draft.session = session;   // the record is filed under this session
       state.draft.restored = !keptFields(state.draft);
       // A close report is filed where the finding was (findings.js refOf).
       if (kind === 'close' && ref && ref.place) Object.assign(state.draft, ref.place);
-      state.nextOthers = false;
+      state.nextOthers = !!(form && form.others);
       releasePhotoUrls(state.photos);
       state.photos = [];
       // The end of a Patrol shift carries the speedometer photo of its start (v41).
@@ -2453,24 +2723,49 @@
           (r.photos || []).forEach(function (p) { state.photos.push(Object.assign({}, p, { source: 'start' })); });
         });
       }
+      if (form) state.photos = form.photos;
 
-      $('r-title').textContent = TITLES[kind];
+      $('r-title').textContent = kind === 'event' && state.draft.team === 'security' ? 'Giat / MWT / Visit' : TITLES[kind];
       Object.keys(FORMS).forEach(function (k) {
         $(FORMS[k][0]).classList.toggle('hidden', k !== kind);
       });
-      // Access control has its own three named photo slots.
-      $('r-photos-generic').classList.toggle('hidden', kind === 'access');
+      // Access control and the WT KP report have named photo slots.
+      $('r-photos-generic').classList.toggle('hidden', usesSlots(state.draft));
+      $('r-wt-slots-box').classList.toggle('hidden', !usesSlots(state.draft));
+      // Before SA.RULES_FROM the gallery is still there, beside the camera
+      var gallery = !SA.rulesOn(state.draft);
+      $('photo-buttons').className = gallery ? 'two-up' : 'one-up';
+      $('take-photo-text').textContent = gallery ? 'Kamera' : 'Ambil foto dengan kamera';
+      $('pick-gallery').classList.toggle('hidden', !gallery);
 
       FORMS[kind][1]();
       renderFindingFields();
+      if (form) {
+        Object.keys(form.fields || {}).forEach(function (id) {
+          var e = $(id), was = form.fields[id];
+          if (!e) return;
+          e.classList.toggle('hidden', was.hidden);
+          if (was.value != null && e.value !== was.value) e.value = was.value;
+        });
+      }
 
       renderPhotoStrip();
       updateReport();
       show('report');
+      formSig = '';
+      formStart = form && form.touched ? '' : JSON.stringify(state.draft);
+      saveForm(true);
+      if (form) toast('Laporan yang belum disimpan dibuka lagi. Periksa, lalu Simpan.');
+    }).catch(function (error) {
+      // Never a blank screen, and never the same broken form at every start
+      if (form) formStore.drop(form.uid).catch(function () {});
+      toast('Laporan tidak bisa dibuka: ' + describe(error));
+      if (form || !document.querySelector('.screen.active')) goMain();
     });
   }
 
   $('r-back').addEventListener('click', function () {
+    if (state.saving) return;
     // A report kept until Simpan (Security Perkantoran): Batal keeps it.
     if (keptFields(state.draft)) {
       saveKept(true);
@@ -2481,7 +2776,7 @@
     if ((state.photos.length || state.processing) &&
         !confirm('Laporan belum disimpan. Keluar dan buang fotonya?')) return;
     redoStart = false;         // a redone KM awal given up: the next Mulai shift is an ordinary one
-    goMain();
+    if (GATE_KINDS.test(state.draft.kind)) openGate(); else goMain();
   });
 
   $('r-to-incident').addEventListener('click', function () {
@@ -2500,12 +2795,25 @@
     SA.checkHours(state.draft.shift).forEach(function (h) {
       var option = document.createElement('option');
       option.value = String(h);
-      option.textContent = SA.hourText(h) + ' WIB' + (done[h] ? '  ✓ sudah dikirim'
+      option.textContent = SA.hourText(h) + ' WIB' + (done[h] ? (done[h].missed ? '  ✕ tidak dilakukan' : '  ✓ sudah dikirim')
         : marks[h] ? '  ✓ dikirim ' + marks[h] : '');
       select.appendChild(option);
     });
     select.value = String(state.draft.hour);
     renderPartnerBox();
+    renderCheckMode();
+  }
+
+  /** Done, or not done with its reason (v65): an hour without a check is reported, not left empty. */
+  function renderCheckMode() {
+    var d = state.draft;
+    $('r-check-mode-box').classList.toggle('hidden', !SA.rulesOn(d));
+    renderChoice($('r-check-mode'), [{ value: false, text: 'Dilakukan' }, { value: true, text: 'Tidak dilakukan', warn: true }],
+      d.missed, function (value) { state.draft.missed = value; renderCheckMode(); updateReport(); });
+    $('r-missed-box').classList.toggle('hidden', !d.missed);
+    renderChoice($('r-missed-reason'), S.MISSED_REASONS.map(function (r) { return { value: r, text: r }; }),
+      d.missedReason, function (value) { state.draft.missedReason = value; updateReport(); });
+    if (!d.missed) { $('r-missed-note').value = ''; d.missedNote = ''; }   // the box and the draft agree
   }
 
   /* None of the shift's hours due so far was sent from this phone (v55): the
@@ -2637,6 +2945,9 @@
     return SA.checkHours(draft.shift).filter(function (h) {
       return own[h] || marks[h] || SA.shiftHourDate(draft.shiftDate, h).getTime() <= now.getTime();
     }).map(function (h) {
+      if (own[h] && own[h].missed) {
+        return { hour: h, done: false, missed: true, by: own[h].reporter || '', reason: SA.secRecords.missedText(own[h]) };
+      }
       if (own[h]) return { hour: h, done: true, by: own[h].reporter || '' };
       if (marks[h]) return { hour: h, done: true, by: marks[h], partner: true };
       return { hour: h, done: false };
@@ -2719,8 +3030,10 @@
     if (!draft.checkLines.length) checks.textContent = 'Belum ada jam pengecekan.';
     draft.checkLines.forEach(function (c) {
       var text = 'Pukul ' + SA.hourText(c.hour) + ' WIB  ' +
-        (c.done ? '✓' + (c.by ? ' ' + c.by : '') + (c.partner ? ' (rekan)' : '') : '— tidak ada laporan');
-      var mine = c.done && !c.partner;
+        (c.done ? '✓' + (c.by ? ' ' + c.by : '') + (c.partner ? ' (rekan)' : '')
+          : c.missed ? '✕ tidak dilakukan — ' + (c.reason || '-') : '— tidak ada laporan');
+      // v65: an hour reported as not done is this phone's own report, with its photo
+      var mine = (c.done || c.missed) && !c.partner;
       row(checks, text, c.partner ? 'ok partner' : c.done ? 'ok' : 'missing',
         canMark && !mine ? function () {
           var next = nextPartner(c.by || null);
@@ -2763,53 +3076,319 @@
     updateReport();
   });
 
-  /* Access control */
+  /* Access Control: three menus (v68, Billy 2026-12-15) -- people, goods, vehicles. A report says IN or OUT and
+     nothing more: the guards use their own phones, so no phone can say who is still inside. */
+
+  var GATE_KINDS = /^(body|access|vehicle)$/;
+
+  function openGate() {
+    show('gate');
+    loadSessionRecords().then(function (records) {
+      function tally(id, kind, weight) {
+        var n = { Masuk: 0, Keluar: 0 };
+        records.forEach(function (r) {
+          if (r.kind !== kind) return;
+          var way = /keluar/i.test(r.direction) ? 'Keluar' : /masuk/i.test(r.direction) ? 'Masuk' : '';
+          if (way) n[way] += weight ? weight(r) : 1;
+        });
+        $(id).textContent = n.Masuk || n.Keluar ? n.Masuk + ' masuk · ' + n.Keluar + ' keluar' : 'Belum ada shift ini';
+      }
+      tally('gate-body', 'body', function (r) { return Number(r.people) || 0; });
+      tally('gate-access', 'access');
+      tally('gate-vehicle', 'vehicle');
+    });
+  }
+
+  /** Masuk / Keluar: the first choice of each form, with its arrow. */
+  function renderFlow(id, options, onPick) {
+    renderChoice($(id), options.map(function (v) {
+      return { value: v, text: v, icon: /masuk/i.test(v) ? 'i-enter' : 'i-exit' };
+    }), state.draft.direction, function (value) {
+      state.draft.direction = value;
+      if (onPick) onPick(value);
+      updateReport();
+    });
+  }
+
+  /* A number with − and + beside it; typing works too. */
+  function wireCounter(id, key, after) {
+    function set(n) {
+      if (!state.draft) return;
+      state.draft[key] = n;
+      if (after) after();
+      drawCounter(id, key);
+      updateReport();
+    }
+    $(id).addEventListener('input', function () { set(this.value.replace(/\D/g, '').slice(0, 3)); });
+    $(id + '-less').addEventListener('click', function () { set(String(Math.max(0, (Number(state.draft[key]) || 0) - 1))); });
+    $(id + '-more').addEventListener('click', function () { set(String((Number(state.draft[key]) || 0) + 1)); });
+  }
+  function drawCounter(id, key) {
+    var value = String(state.draft[key]);
+    if ($(id).value !== value) $(id).value = value;
+    $(id + '-less').disabled = !(Number(value) > 0);
+  }
+
+  /** "bm8166qt" as typed -> "BM 8166 QT"; anything else only in capitals. */
+  function plateText(text) {
+    var plain = String(text || '').toUpperCase().replace(/\s+/g, ' ').trim();
+    var m = plain.replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{1,2})(\d{1,4})([A-Z]{1,3})$/);
+    return m ? m[1] + ' ' + m[2] + ' ' + m[3] : plain;
+  }
+  function wirePlate(id) {
+    $(id).addEventListener('input', function () {
+      if (!state.draft) return;
+      state.draft.plate = this.value.toUpperCase();
+      updateReport();
+    });
+    // Put in order once typing is done: the plate is on the photo, and the office counts by it
+    $(id).addEventListener('change', function () {
+      if (!state.draft) return;
+      this.value = state.draft.plate = plateText(this.value);
+      updateReport();
+    });
+  }
+
+  /* Barang */
 
   function renderAccessFields() {
     var draft = state.draft;
-    renderChoice($('r-direction'), S.accessDirections.map(function (d) { return { value: d, text: d }; }),
-      draft.direction, function (direction) {
-        state.draft.direction = direction;
-        updateReport();
-      });
+    renderFlow('r-direction', S.accessDirections.slice().reverse(), function (way) {
+      // The post is where goods leave from, or where they arrive; a place already typed stays
+      var d = state.draft;
+      var out = /keluar/i.test(way);
+      if (out && d.to === d.post) d.to = '';
+      if (!out && d.from === d.post) d.from = '';
+      if (out && !String(d.from).trim()) d.from = d.post;
+      if (!out && !String(d.to).trim()) d.to = d.post;
+      $('r-from').value = d.from;
+      $('r-to').value = d.to;
+    });
     $('r-time').value = draft.accessTime;
     $('r-from').value = draft.from;
-    $('r-to').value = '';
-    $('r-acc').value = '';
+    $('r-to').value = draft.to;
+    $('r-acc').value = draft.approvedBy;
+    $('r-a-manifest').value = draft.manifestNo;
+    $('r-a-carrier').value = draft.carrier;
+    $('r-a-plate').value = draft.plate;
+    renderItems();
+    renderCarrier();
   }
 
-  [['r-time', 'accessTime'], ['r-from', 'from'], ['r-to', 'to'], ['r-acc', 'approvedBy']]
-    .forEach(function (pair) {
-      $(pair[0]).addEventListener('input', function () {
-        if (!state.draft) return;
-        state.draft[pair[1]] = this.value;
-        if (pair[1] === 'accessTime') state.draft.date = typedTimeDate(this.value, new Date());
-        updateReport();          // redraws the slots once, via renderStaleWarning
-      });
-    });
+  function renderCarrier() {
+    var d = state.draft;
+    renderChoice($('r-a-by'), S.accessCarriers.map(function (v) { return { value: v, text: v }; }), d.carriedBy,
+      function (value) { state.draft.carriedBy = value; renderCarrier(); updateReport(); });
+    $('r-a-plate-field').classList.toggle('hidden', d.carriedBy !== S.accessCarriers[0]);
+  }
 
-  /* Body check */
+  /** The goods, one card each: what, how many, in what unit. */
+  function renderItems() {
+    var d = state.draft;
+    var box = $('r-a-items');
+    box.innerHTML = '';
+    d.items.forEach(function (item, i) {
+      var row = document.createElement('div');
+      row.className = 'item-row' + (d.items.length > 1 ? ' many' : '');
+      [['name', 'Nama barang ' + (i + 1), i ? 'Barang berikutnya…' : 'mis. Pipa 6 inch'],
+        ['qty', 'Jumlah barang ' + (i + 1), 'Jumlah'], ['unit', 'Satuan barang ' + (i + 1), 'Satuan']].forEach(function (f) {
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.className = 'item-' + f[0];
+        input.setAttribute('aria-label', f[1]);
+        input.placeholder = f[2];
+        if (f[0] === 'qty') input.inputMode = 'decimal';
+        if (f[0] === 'unit') input.setAttribute('list', 'r-a-units');
+        input.value = item[f[0]];
+        input.addEventListener('input', function () {
+          var change = {};
+          change[f[0]] = input.value;
+          changeItem('items', i, change);
+        });
+        row.appendChild(input);
+      });
+      if (d.items.length > 1) {
+        row.appendChild(removeButton('Hapus ' + (item.name || 'barang ' + (i + 1)), function () { removeItem('items', i, renderItems); }));
+      }
+      box.appendChild(row);
+    });
+  }
+  function blankItem() { return { name: '', qty: '', unit: '' }; }
+  /** The goods that were filled in at all. */
+  function filledItems(d) {
+    return (d.items || []).filter(function (i) { return String(i.name).trim() || String(i.qty).trim(); });
+  }
+  S.goodsUnits.forEach(function (unit) {
+    var option = document.createElement('option');
+    option.value = unit;
+    $('r-a-units').appendChild(option);
+  });
+  $('r-a-add-item').addEventListener('click', function () { addItem('items', blankItem(), renderItems, 'r-a-items', '.item-name'); });
+
+  wireText('r-time', 'accessTime', function (value) { state.draft.date = typedTimeDate(value, new Date()); });
+  wireText('r-from', 'from');
+  wireText('r-to', 'to');
+  wireText('r-acc', 'approvedBy');
+  wireText('r-a-manifest', 'manifestNo');
+  wireText('r-a-carrier', 'carrier');
+  wirePlate('r-a-plate');
+
+  /* Screening Personil */
 
   function renderBodyFields() {
     var d = state.draft;
     d.date = typedTimeDate(d.bodyTime, new Date());
     $('r-body-time').value = d.bodyTime;
-    $('r-body-finding').value = '';
+    $('r-b-names').value = d.names;
+    $('r-b-company').value = d.company;
+    $('r-b-purpose').value = d.purpose;
+    $('r-b-visiting').value = d.visiting;
+    $('r-body-finding').value = d.bodyFinding;
+    drawCounter('r-b-people', 'people');
+    renderFlow('r-b-flow', S.flow, showScreening);
+    renderChoice($('r-b-category'), S.visitorTypes.map(function (v) { return { value: v, text: v }; }), d.category,
+      function (value) { state.draft.category = value; showScreening(); updateReport(); });
+    renderChoice($('r-b-method'), [{ value: S.screenMethods[0], text: 'Metal detector' },
+      { value: S.screenMethods[1], text: 'Manual, tanpa metal detector' }], d.method,
+      function (value) { state.draft.method = value; updateReport(); });
     renderChoice($('r-body-result'), [
       { value: 'none', text: 'Nihil temuan' },
-      { value: 'found', text: 'Ada temuan' }
-    ], d.bodyResult, function (value) {
-      state.draft.bodyResult = value;
-      $('r-body-finding-field').classList.toggle('hidden', value !== 'found');
-      updateReport();
-    });
-    $('r-body-finding-field').classList.add('hidden');
+      { value: 'found', text: 'Ada temuan', warn: true }
+    ], d.bodyResult, function (value) { state.draft.bodyResult = value; showScreening(); updateReport(); });
+    showScreening();
   }
 
-  wireText('r-body-time', 'bodyTime', function (value) {
-    state.draft.date = typedTimeDate(value, new Date());
-  });
+  /** Employees are a headcount; guests and partners are named, and say why they come in. */
+  function namesNeeded(d) { return d.category === 'Tamu' || d.category === 'Mitra'; }
+
+  function showScreening() {
+    var d = state.draft;
+    $('r-b-names-label').textContent = 'Nama — satu per baris' + (d.category === 'User' ? ' (opsional)' : '');
+    $('r-b-company-label').textContent = 'Perusahaan / asal' + (d.category === 'Mitra' ? '' : ' (opsional)');
+    $('r-b-purpose-label').textContent = 'Keperluan' + (d.category === 'User' ? ' (opsional)' : '');
+    $('r-b-in').classList.toggle('hidden', d.direction === 'Keluar');
+    $('r-body-finding-field').classList.toggle('hidden', d.bodyResult !== 'found');
+  }
+
+  wireText('r-body-time', 'bodyTime', function (value) { state.draft.date = typedTimeDate(value, new Date()); });
   wireText('r-body-finding', 'bodyFinding');
+  wireText('r-b-company', 'company');
+  wireText('r-b-purpose', 'purpose');
+  wireText('r-b-visiting', 'visiting');
+  // The count follows the names until it is set by hand: a group may name its leader only
+  wireText('r-b-names', 'names', function (value) {
+    var n = SA.secRecords.lines(value).length;
+    if (!state.draft.peopleSet) { state.draft.people = String(n || 1); drawCounter('r-b-people', 'people'); }
+  });
+  wireCounter('r-b-people', 'people', function () { state.draft.peopleSet = true; });
+
+  /* Kendaraan */
+
+  function renderVehicleFields() {
+    var d = state.draft;
+    d.date = typedTimeDate(d.vehicleTime, new Date());
+    $('r-v-time').value = d.vehicleTime;
+    $('r-v-plate').value = d.plate;
+    $('r-v-driver').value = d.driver;
+    $('r-v-company').value = d.company;
+    $('r-v-purpose').value = d.purpose;
+    $('r-v-note').value = d.mirrorNote;
+    $('r-v-finding').value = d.vehicleFinding;
+    drawCounter('r-v-passengers', 'passengers');
+    renderFlow('r-v-flow', S.flow, showVehicle);
+    renderChoice($('r-v-type'), S.vehicleTypes.map(function (v) { return { value: v, text: v }; }), d.vehicleType,
+      function (value) { state.draft.vehicleType = value; updateReport(); });
+    renderChoice($('r-v-mirror'), S.vehicleMirror.map(function (v) { return { value: v, text: v, warn: v !== 'Aman' }; }), d.mirror,
+      function (value) {
+        state.draft.mirror = value;
+        // A motorbike has no underside to look at: its reason is already known
+        if (value === S.MIRROR_NOT_DONE && !state.draft.mirrorReason && state.draft.vehicleType === 'Motor') {
+          state.draft.mirrorReason = S.MIRROR_REASONS[0];
+        }
+        showVehicle();
+        updateReport();
+      });
+    showVehicle();
+  }
+
+  function showVehicle() {
+    var d = state.draft;
+    var notDone = d.mirror === S.MIRROR_NOT_DONE;
+    $('r-v-purpose-field').classList.toggle('hidden', d.direction === 'Keluar');
+    $('r-v-reason-box').classList.toggle('hidden', !notDone);
+    $('r-v-finding-field').classList.toggle('hidden', d.mirror !== S.MIRROR_FOUND);
+    renderChoice($('r-v-reason'), S.MIRROR_REASONS.map(function (v) { return { value: v, text: v }; }), d.mirrorReason,
+      function (value) { state.draft.mirrorReason = value; showVehicle(); updateReport(); });
+    $('r-v-note-field').classList.toggle('hidden', d.mirrorReason !== 'Lainnya');
+  }
+
+  wireText('r-v-time', 'vehicleTime', function (value) { state.draft.date = typedTimeDate(value, new Date()); });
+  wirePlate('r-v-plate');
+  wireText('r-v-driver', 'driver');
+  wireText('r-v-company', 'company');
+  wireText('r-v-purpose', 'purpose');
+  wireText('r-v-note', 'mirrorNote');
+  wireText('r-v-finding', 'vehicleFinding');
+  wireCounter('r-v-passengers', 'passengers');
+
+  /* Patrol: Sosialisasi (v68) */
+
+  /** Chips of which several can be on; `key` holds the list, in the order offered. */
+  function renderMulti(id, options, key, after) {
+    var box = $(id);
+    box.innerHTML = '';
+    options.forEach(function (value) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = value;
+      chip.setAttribute('aria-pressed', String(state.draft[key].indexOf(value) !== -1));
+      chip.addEventListener('click', function () {
+        var on = state.draft[key].indexOf(value) === -1;
+        state.draft[key] = options.filter(function (v) { return v === value ? on : state.draft[key].indexOf(v) !== -1; });
+        chip.setAttribute('aria-pressed', String(on));
+        after();
+        updateReport();
+      });
+      box.appendChild(chip);
+    });
+    after();
+  }
+
+  function renderSocialFields() {
+    var d = state.draft;
+    $('r-s-time').value = d.socialTime;
+    $('r-s-place').value = d.place;
+    fillSegmentSelect($('r-s-seg'), null, d.socialSegment);
+    d.socialSegment = $('r-s-seg').value;
+    $('r-s-kp').value = d.socialKp;
+    $('r-s-audience-other').value = d.audienceOther;
+    $('r-s-key').value = d.keyPerson;
+    $('r-s-topic-other').value = d.topicOther;
+    $('r-s-response').value = d.response;
+    drawCounter('r-s-people', 'people');
+    renderMulti('r-s-audience', P.SOCIAL_AUDIENCE, 'audience', function () {
+      $('r-s-audience-other-field').classList.toggle('hidden', state.draft.audience.indexOf('Lainnya') === -1);
+    });
+    renderMulti('r-s-topics', P.SOCIAL_TOPICS, 'topics', function () {
+      $('r-s-topic-other-field').classList.toggle('hidden', state.draft.topics.indexOf('Lainnya') === -1);
+    });
+  }
+
+  wireText('r-s-time', 'socialTime', function (value) { state.draft.date = typedTimeDate(value, new Date()); });
+  wireText('r-s-place', 'place');
+  wireKp('r-s-kp', 'socialKp');
+  wireText('r-s-audience-other', 'audienceOther');
+  wireText('r-s-key', 'keyPerson');
+  wireText('r-s-topic-other', 'topicOther');
+  wireText('r-s-response', 'response');
+  wireCounter('r-s-people', 'people');
+  $('r-s-seg').addEventListener('change', function () {
+    if (!state.draft) return;
+    state.draft.socialSegment = this.value;
+    updateReport();
+  });
 
   /* Finding: Tindak lanjut and Status (findings.js). Shown only while the
      report has found something; an incident's Tindak lanjut is its Tindakan. */
@@ -2976,8 +3555,37 @@
     return SA.dateOf(now);
   }
 
-  /** Which slot the next camera or gallery pick fills. */
+  /** Which slot the next camera pick fills. */
   var pendingSlot = null;
+
+  /** Reports whose photos are named slots: access control's three, and the WT KP report's (from SA.RULES_FROM). */
+  function usesSlots(draft) { return draft.kind === 'access' || draft.kind === 'vehicle' || (draft.kind === 'wtkp' && SA.rulesOn(draft)); }
+
+  /**
+   * The slots' names. WT (v65, North meeting 11 Dec 2026: a photo of a cathodic captioned as a warning
+   * sign): three photos of the KP, then one per asset counted Rusak or Hilang, by name -- printed on
+   * the photo, so each picture says which asset it shows.
+   */
+  function slotNames(draft) {
+    if (draft.kind === 'access') {
+      return S.accessPhotos.map(function (name, i) {
+        return i === 1 && draft.carriedBy === S.CARRIED_BY_HAND ? S.CARRIER_PHOTO : name;
+      });
+    }
+    if (draft.kind === 'vehicle') {
+      return draft.mirror === S.MIRROR_NOT_DONE ? S.vehiclePhotos.slice(0, 1) : S.vehiclePhotos;
+    }
+    if (draft.skipped) return ['Foto kendala'];           // a stretch that could not be walked (v65)
+    var names = ['Foto KP 1', 'Foto KP 2', 'Foto KP 3'];
+    var counts = SA.wtAssetCounts(draft);
+    W.assets.forEach(function (a) {
+      ['Rusak', 'Hilang'].forEach(function (st) {
+        var n = (counts[a.key] || {})[st] || 0;
+        for (var i = 0; i < n; i++) names.push(a.label + ' ' + st.toLowerCase() + (n > 1 ? ' ' + (i + 1) : ''));
+      });
+    });
+    return names;
+  }
 
   function photoInSlot(slot) {
     var found = null;
@@ -2998,13 +3606,15 @@
   }
 
   function renderSlots() {
-    var box = $('r-slots');
+    var box = $({ wtkp: 'r-wt-slots', vehicle: 'r-v-slots' }[state.draft.kind] || 'r-slots');
     box.innerHTML = '';
     var blocked = missingForPhoto().length > 0;
     var current = overlaySignature();
 
-    S.accessPhotos.forEach(function (name, slot) {
+    slotNames(state.draft).forEach(function (name, slot) {
       var photo = photoInSlot(slot);
+      // A WT slot's asset can change under its photo when the counts change: that photo shows another asset
+      if (photo && photo.subject && photo.subject !== name) photo = null;
       var row = document.createElement('div');
       row.className = 'slot' + (photo ? ' done' : '') +
         (photo && photo.signature !== current ? ' stale' : '');
@@ -3034,8 +3644,10 @@
 
       var actions = document.createElement('span');
       actions.className = 's-actions';
-      [['camera-input', 'i-camera', 'Ambil foto ' + name],
-       ['gallery-input', 'i-image', 'Pilih ' + name + ' dari galeri']].forEach(function (a) {
+      // Camera only from SA.RULES_FROM (rekonsiliasi 10 Dec 2026): no picture from the gallery
+      var ways = [['camera-input', 'i-camera', 'Ambil foto ' + name]];
+      if (!SA.rulesOn(state.draft)) ways.push(['gallery-input', 'i-image', 'Pilih ' + name + ' dari galeri']);
+      ways.forEach(function (a) {
         var button = document.createElement('button');
         button.type = 'button';
         button.disabled = blocked;
@@ -3043,6 +3655,7 @@
         button.innerHTML = '<svg width="20" height="20" aria-hidden="true"><use href="#' + a[1] + '"/></svg>';
         button.addEventListener('click', function () {
           pendingSlot = slot;
+          saveForm(true);
           $(a[0]).click();
         });
         actions.appendChild(button);
@@ -3077,21 +3690,52 @@
     }
     // Pukul, Dari and Menuju are burned into the access control photos.
     if (draft.kind === 'access') {
+      if (!draft.direction) missing.push('arah barang');
       if (!draft.accessTime) missing.push('Pukul');
       if (!String(draft.from).trim()) missing.push('Dari');
       if (!String(draft.to).trim()) missing.push('Menuju');
+      if (!draft.carriedBy) missing.push('dibawa dengan');          // decides the second photo: plate or carrier
     }
-    // The body check's Pukul is on the photo.
-    if (draft.kind === 'body' && !draft.bodyTime) missing.push('Pukul');
+    // Who, which way, when and how are on a screening's photo
+    if (draft.kind === 'body') {
+      if (!draft.direction) missing.push('arah');
+      if (!draft.category) missing.push('kategori');
+      if (!(Number(draft.people) > 0)) missing.push('jumlah orang');
+      if (!draft.bodyTime) missing.push('Pukul');
+      if (!draft.method) missing.push('cara pemeriksaan');
+    }
+    if (draft.kind === 'vehicle') {
+      if (!draft.direction) missing.push('arah');
+      if (!String(draft.plate).trim()) missing.push('plat nomor');
+      if (!draft.vehicleType) missing.push('jenis kendaraan');
+      if (!draft.vehicleTime) missing.push('Pukul');
+    }
+    if (draft.kind === 'event' && !draft.eventType) missing.push('jenis kegiatan');
+    if (draft.kind === 'social') {
+      if (!draft.socialTime) missing.push('Pukul');
+      if (!String(draft.place).trim()) missing.push('lokasi');
+      if (!SA.patrolRecords.picked(draft.audience, draft.audienceOther).length) missing.push('sasaran');
+      if (draft.socialKp && !SA.isKpComplete(draft.socialKp)) missing.push('KP lengkap');
+    }
     if (draft.kind === 'close' && !draft.closeTime) missing.push('Pukul');
     // Manajemen: what the report is about is on the photo.
     if (draft.kind === 'giat' && !String(draft.supervisi).trim()) missing.push('supervisi');
-    if (draft.kind === 'event' && !String(draft.what).trim()) missing.push('what');
+    if (draft.kind === 'event' && !String(draft.what).trim()) missing.push(draft.team === 'mgmt' ? 'what' : 'kegiatan');
     if (draft.kind === 'pstart' && !/^\d+$/.test(String(draft.kmStart))) missing.push('KM awal');
     // Patrol: the area and what was checked are on the photo.
     if (draft.kind === 'patrol') {
       if (!draft.point && !String(draft.area).trim()) missing.push('Titik');
-      if (!String(draft.check).trim()) missing.push('yang dicek');
+      if (!draft.skipped && !String(draft.check).trim()) missing.push('yang dicek');
+    }
+    // A skip or a missed hour (v65): its reason is printed and sealed on the photo, so it comes first (review
+    // 2026-12-13: a photo taken before it said "Alasan:" and nothing more)
+    if ((draft.kind === 'patrol' || draft.kind === 'wtkp') && draft.skipped) {
+      if (!draft.skipReason) missing.push(draft.kind === 'wtkp' ? 'alasan tidak dapat dilalui' : 'alasan dilewati');
+      if (!SA.realReason(draft.skipNote)) missing.push('keterangan kendala');
+    }
+    if (draft.kind === 'check' && draft.missed) {
+      if (!draft.missedReason) missing.push('kendala');
+      if (!SA.realReason(draft.missedNote)) missing.push('keterangan kendala');
     }
     return missing;
   }
@@ -3104,7 +3748,8 @@
     if (draft.kind === 'shift' && !draft.handover) missing.push('Jam serah terima');
     if (draft.kind === 'lds' && !/^\d+$/.test(String(draft.radius))) missing.push('radius penyisiran');
     if ((draft.kind === 'lds' && draft.result === 'found' && !String(draft.finding).trim()) ||
-        (draft.kind === 'body' && draft.bodyResult === 'found' && !String(draft.bodyFinding).trim())) {
+        (draft.kind === 'body' && draft.bodyResult === 'found' && !String(draft.bodyFinding).trim()) ||
+        (draft.kind === 'vehicle' && draft.mirror === S.MIRROR_FOUND && !String(draft.vehicleFinding).trim())) {
       missing.push('keterangan temuan');
     }
     // Every finding says what was done about it (Pertagas: "Wajib diisi").
@@ -3115,7 +3760,22 @@
     if (draft.kind === 'patrol' && draft.patrolResult === 'found' && !String(draft.patrolFinding).trim()) {
       missing.push('keterangan temuan');
     }
-    if (draft.kind === 'patrol' && draft.point && !draft.facility) missing.push('kondisi fasilitas');
+    if (draft.kind === 'patrol' && draft.point && !draft.skipped && !draft.facility) missing.push('kondisi fasilitas');
+    // A skip's or a missed hour's reason and note: asked in missingForPhoto, which this list starts from
+    if (draft.kind === 'wtkp' && !draft.skipped && SA.wtRecords.gap(draft, state.sessionRecords)) {
+      missing.push('KP berurutan (paling jauh ' + W.KP_STEP_MAX + ' m dari KP terakhir) atau lewati');
+    }
+    if (draft.kind === 'patrol') {
+      // A listed point typed under "Lainnya" is still that point: it waits for its turn too (v65)
+      var open = SA.patrolRecords.allowed(draft.patrolId, state.sessionRecords, draft.shiftDate);
+      var named = SA.patrolPointName(draft.point || draft.area).toLowerCase();
+      var listed = SA.patrolPoints(draft.patrolId, draft.shiftDate).filter(function (p) {
+        return p.name.toLowerCase() === named;
+      })[0];
+      if (open && listed && open.names.indexOf(listed.name) === -1) {
+        missing.push('urutan titik (berikutnya ' + open.names.join(' / ') + ')');
+      }
+    }
     if (draft.kind === 'office' && !/^\d+$/.test(String(draft.visitors))) missing.push('jumlah tamu');
     if (draft.kind === 'giat') {
       if (!String(draft.lokasi).trim()) missing.push('lokasi');
@@ -3130,7 +3790,7 @@
     }
     if (draft.kind === 'event') {
       if (!draft.timeStart) missing.push('pukul');
-      if (!String(draft.where).trim()) missing.push('where');
+      if (draft.team === 'mgmt' && !String(draft.where).trim()) missing.push('where');
     }
     if ((draft.kind === 'giat' || draft.kind === 'event') && draft.timeMode === 'range' && draft.timeStart &&
         !draft.timeEnd) {
@@ -3144,18 +3804,50 @@
         missing.push('KM akhir lebih kecil dari KM awal');
       }
       var unexplained = draft.points.filter(function (p) {
-        return !SA.patrolRecords.done(p) && !String(draft.reasons[p.name] || '').trim();
+        var why = draft.reasons[p.name];
+        return !SA.patrolRecords.done(p) && !(SA.rulesOn(draft) ? SA.realReason(why) : String(why || '').trim());
       }).length;
-      if (unexplained) missing.push('justifikasi ' + unexplained + ' titik yang belum dicek');
+      // "-", "." or "ok" is not a reason (Billy, 2026-12-12): at least a few letters that say why
+      if (unexplained) missing.push('justifikasi ' + unexplained + ' titik yang belum dicek (tulis alasannya, bukan "-")');
     }
     var rule = photoRule(draft);
-    if (draft.kind !== 'access' && rule.required && state.photos.length < rule.required) {
+    if (!usesSlots(draft) && rule.required && state.photos.length < rule.required) {
       missing.push('foto (' + (rule.required - state.photos.length) + ' lagi)');
     }
     if (draft.kind === 'access') {
+      var goods = filledItems(draft);
+      if (!goods.length || goods.some(function (i) { return !String(i.name).trim(); })) missing.push('nama barang');
+      if (goods.some(function (i) { return !String(i.qty).trim(); })) missing.push('jumlah barang');
+      if (!String(draft.manifestNo).trim()) missing.push('no. manifest');
+      if (draft.carriedBy === 'Kendaraan' && !String(draft.plate).trim()) missing.push('plat nomor');
+      if (!String(draft.carrier).trim()) missing.push('nama pembawa');
       if (!String(draft.approvedBy).trim()) missing.push('ACC oleh');
-      S.accessPhotos.forEach(function (name, slot) {
-        if (!photoInSlot(slot)) missing.push('foto ' + name);
+    }
+    if (draft.kind === 'body') {
+      var named = SA.secRecords.lines(draft.names).length;
+      if (namesNeeded(draft) && !named) missing.push('nama');
+      if (named > Number(draft.people)) missing.push('jumlah orang (kurang dari ' + named + ' nama)');
+      if (draft.category === 'Mitra' && !String(draft.company).trim()) missing.push('perusahaan');
+      if (namesNeeded(draft) && draft.direction === 'Masuk' && !String(draft.purpose).trim()) missing.push('keperluan');
+    }
+    if (draft.kind === 'vehicle') {
+      if (!String(draft.driver).trim()) missing.push('nama pengemudi');
+      if (draft.direction === 'Masuk' && !String(draft.purpose).trim()) missing.push('keperluan');
+      if (!draft.mirror) missing.push('hasil mirror');
+      if (draft.mirror === S.MIRROR_NOT_DONE && (!draft.mirrorReason ||
+          (draft.mirrorReason === 'Lainnya' && !SA.realReason(draft.mirrorNote)))) missing.push('alasan tanpa mirror');
+    }
+    if (draft.kind === 'event' && draft.team === 'security' && draft.eventType !== 'Giat lain' &&
+        !SA.mgmtRecords.attendees(draft)) missing.push('yang hadir');
+    if (draft.kind === 'social') {
+      if (!(Number(draft.people) > 0)) missing.push('jumlah orang');
+      if (!SA.patrolRecords.picked(draft.topics, draft.topicOther).length) missing.push('materi');
+      if (!String(draft.response).trim()) missing.push('tanggapan');
+    }
+    if (usesSlots(draft)) {
+      slotNames(draft).forEach(function (name, slot) {
+        var photo = photoInSlot(slot);
+        if (!photo || (photo.subject && photo.subject !== name)) missing.push('foto ' + name);
       });
     }
     return missing;
@@ -3174,13 +3866,20 @@
    */
   function photoRule(draft) {
     var kind = draft.kind;
-    if (kind === 'access') return { min: 3, max: 3, required: 3, cap: 3 };
+    if (kind === 'access' || kind === 'vehicle') {
+      var wanted = slotNames(draft).length;
+      return { min: wanted, max: wanted, required: wanted, cap: wanted };
+    }
     if (kind === 'pstart') return { min: 1, max: 1, required: 1, cap: 2 };   // the speedometer
     if (kind === 'wtkp') {
       var n = 3 + damagedCount(damagedAssets(draft));
       return { min: n, max: n, required: n, cap: n };
     }
     if (kind === 'lds') return { min: 5, max: 6, required: 4, cap: S.MAX_PHOTOS };
+    // A skipped point (v65), a missed hourly check (v65): the photo of what stopped them is the evidence
+    if ((kind === 'patrol' && draft.skipped) || (kind === 'check' && draft.missed)) {
+      return { min: 1, max: 2, required: 1, cap: 2 };
+    }
     var hint = S.photoHint[kind];
     return { min: hint.min, max: hint.max, required: 0, cap: S.MAX_PHOTOS };
   }
@@ -3208,6 +3907,8 @@
           : r.kind === 'incident' ? SA.secCaption.incident(r)
           : r.kind === 'access' ? SA.secCaption.access(r)
           : r.kind === 'body' ? SA.secCaption.body(r)
+          : r.kind === 'vehicle' ? SA.secCaption.vehicle(r)
+          : r.kind === 'event' ? SA.secCaption.event(r)
           : r.kind === 'close' ? SA.secCaption.close(r)
           : SA.secCaption.shift(r);
       },
@@ -3236,6 +3937,7 @@
           team: 'security', kind: draft.kind, sessionId: session.id,
           date: draft.kind === 'access' ? typedTimeDate(draft.accessTime, now)
             : draft.kind === 'body' ? typedTimeDate(draft.bodyTime, now)
+            : draft.kind === 'vehicle' ? typedTimeDate(draft.vehicleTime, now)
             : draft.kind === 'close' ? typedTimeDate(draft.closeTime, now)
             : SA.dateOf(now),
           time: SA.timeOf(now), timestamp: SA.timestampOf(now),
@@ -3246,7 +3948,8 @@
       },
       summary: function (c, n) {
         return n + ' laporan: ' + (c.check || 0) + ' pengecekan, ' + (c.incident || 0) + ' kejadian, ' +
-          (c.access || 0) + ' access control, ' + (c.body || 0) + ' body check, ' +
+          (c.body || 0) + ' screening personil, ' + (c.access || 0) + ' barang, ' + (c.vehicle || 0) + ' kendaraan, ' +
+          (c.event ? c.event + ' giat/MWT/visit, ' : '') +
           (c.shift || 0) + ' shift' + (c.close ? ', ' + c.close + ' update temuan' : '') + '.';
       }
     },
@@ -3307,7 +4010,7 @@
       keep: {
         giat: ['timeMode', 'timeStart', 'timeEnd', 'supervisi', 'lokasi', 'personilGroups', 'entries', 'temuan',
           'eventNote', 'aght', 'kendala'],
-        event: ['timeMode', 'timeStart', 'timeEnd', 'where', 'what', 'why', 'closing', 'demikian', 'groups', 'steps']
+        event: ['eventType', 'timeMode', 'timeStart', 'timeEnd', 'where', 'what', 'why', 'closing', 'demikian', 'groups', 'steps']
       },
       valid: function (s) { return !!(s && s.unit && s.officers && s.officers.length); },
       sessionBadge: function () { return SA.EXCEL_LOGO; },
@@ -3364,6 +4067,7 @@
         return {
           team: 'patrol', kind: draft.kind, sessionId: session.id,
           date: draft.kind === 'lds' ? typedTimeDate(draft.ldsTime, now)
+            : draft.kind === 'social' ? typedTimeDate(draft.socialTime, now)
             : draft.kind === 'close' ? typedTimeDate(draft.closeTime, now)
             : SA.dateOf(now),
           time: SA.timeOf(now), timestamp: SA.timestampOf(now),
@@ -3375,7 +4079,7 @@
       },
       summary: function (c, n) {
         return n + ' laporan: ' + (c.patrol || 0) + ' guard tour, ' + (c.incident || 0) + ' kejadian, ' +
-          (c.lds || 0) + ' LDS, ' + (c.pend || 0) + ' akhir shift' +
+          (c.lds || 0) + ' LDS, ' + (c.social ? c.social + ' sosialisasi, ' : '') + (c.pend || 0) + ' akhir shift' +
           (c.close ? ', ' + c.close + ' update temuan' : '') + '.';
       }
     },
@@ -3447,7 +4151,7 @@
        wants more, still sends. Only what the report cannot be written without
        blocks saving -- and for access control that includes its three photos. */
     var saveMissing = missingForSave();
-    $('r-save').disabled = saveMissing.length > 0;
+    $('r-save').disabled = saveMissing.length > 0 || state.saving;
     $('r-blocker').textContent = saveMissing.length ? 'Isi dulu: ' + saveMissing.join(', ') + '.'
       : !rule.required && !taken ? 'Belum ada foto — tetap bisa dikirim.'
       : !rule.required && taken < rule.min
@@ -3457,6 +4161,7 @@
     showFindingFields();
     $('r-preview').textContent = captionOf(draft);
     saveKept();
+    saveForm();
     renderStaleWarning();
   }
 
@@ -3489,7 +4194,9 @@
   }
 
   $('take-photo').addEventListener('click', function () {
-    if (!this.disabled) $('camera-input').click();
+    if (this.disabled) return;
+    saveForm(true);          // the camera is where Android most often ends the app
+    $('camera-input').click();
   });
   $('pick-gallery').addEventListener('click', function () {
     if (!this.disabled) $('gallery-input').click();
@@ -3517,7 +4224,7 @@
   $('gallery-input').addEventListener('change', function () {
     var files = Array.prototype.slice.call(this.files || []);
     this.value = '';
-    if (files.length) addPhotos(files, 'gallery');
+    if (files.length && state.draft && !SA.rulesOn(state.draft)) addPhotos(files, 'gallery');
   });
 
   /* One at a time: several full-size decodes at once is how a mid-range phone
@@ -3525,7 +4232,7 @@
   function addPhotos(files, source) {
     // A picker that returns after its report was saved or left: nothing to add to.
     if (!state.draft) return;
-    if (state.draft.kind === 'access') {
+    if (usesSlots(state.draft)) {
       if (pendingSlot == null) return;
       var slot = pendingSlot;
       pendingSlot = null;
@@ -3557,6 +4264,9 @@
     });
   }
 
+  /** How old a camera picture may be when it arrives: the camera app's own review screen included. */
+  var PHOTO_MAX_AGE = 5 * 60 * 1000;
+
   function addOnePhoto(file, source, slot) {
     var draft = state.draft;
     var signature = overlaySignature();
@@ -3565,7 +4275,16 @@
     function finished() { state.processing = Math.max(0, state.processing - 1); }
     updateReport();              // Save greys out while the photo is stamped
 
-    return (fromGallery ? SA.exif.read(file) : Promise.resolve(null)).then(function (exif) {
+    return SA.exif.read(file).catch(function () { return null; }).then(function (exif) {
+      /* Camera only (v65): a few phone browsers still offer their gallery when asked for the camera. A
+         picture made more than PHOTO_MAX_AGE ago is not one taken now, for this report. */
+      if (!fromGallery && SA.rulesOn(draft)) {
+        var made = (exif && exif.takenAt) || (file.lastModified ? new Date(file.lastModified) : null);
+        if (made && Date.now() - made.getTime() > PHOTO_MAX_AGE) {
+          throw new Error('Foto ini diambil pukul ' + hhmm(made) + ', bukan sekarang. Ambil foto baru langsung ' +
+            'dengan kamera — foto dari galeri tidak diterima.');
+        }
+      }
       var fix = null;
       var captured;
       if (fromGallery) {
@@ -3583,7 +4302,7 @@
         var module = moduleOf(draft.team);
         var facts = module.seal(draft, timestamp, fix);
         // Which of the three access-control photos this is: stamped and sealed.
-        var subject = slot != null ? S.accessPhotos[slot] : '';
+        var subject = slot != null ? slotNames(draft)[slot] || '' : '';
         if (subject) facts.push(subject);
 
         return SA.seal.compute(file, facts).then(function (seal) {
@@ -3614,6 +4333,7 @@
               return;
             }
             processed.signature = signature;
+            processed.subject = subject;
             processed.source = source;
             processed.latitude = fix ? fix.latitude : null;
             processed.longitude = fix ? fix.longitude : null;
@@ -3630,7 +4350,7 @@
 
   var stripUrls = [];
   function renderPhotoStrip() {
-    if (state.draft && state.draft.kind === 'access') { renderSlots(); return; }
+    if (state.draft && usesSlots(state.draft)) { renderSlots(); return; }
     stripUrls.forEach(URL.revokeObjectURL);
     stripUrls = [];
     var strip = $('photo-strip');
@@ -3669,7 +4389,7 @@
   function renderStaleWarning() {
     if (!state.draft) return;
     // Access control marks a stale photo on its own slot row.
-    if (state.draft.kind === 'access') { renderSlots(); return; }
+    if (usesSlots(state.draft)) { renderSlots(); return; }
     var current = overlaySignature();
     var cells = $('photo-strip').children;
     var stale = false;
@@ -3687,8 +4407,11 @@
   /* ── Saving ─────────────────────────────────────────────────────────── */
 
   $('r-save').addEventListener('click', function () {
+    if (state.saving) return;
     if (this.disabled || missingForSave().length) { updateReport(); return; }
     var button = this;
+    state.saving = true;         // until it is in the database or has failed: typing must not re-open the button
+    clearTimeout(formTimer);
     button.disabled = true;
     /* Saving writes the photos to the phone's database, which takes a moment
        with several pictures -- say so, or the tap looks ignored. */
@@ -3707,15 +4430,19 @@
       }
 
       var record = moduleOf(draft.team).recordBase(draft, now, draft.session || state.sessions[draft.team]);
-      // Access control photos are filed in slot order: manifest, plate, goods.
-      record.photos = state.photos.slice().sort(function (a, b) {
+      // Slot photos are filed in slot order: manifest, plate, goods; the KP's three, then each damaged asset.
+      // A WT photo whose asset is no longer counted is left out (v65).
+      var names = usesSlots(draft) ? slotNames(draft) : null;
+      record.photos = state.photos.filter(function (p) {
+        return !names || (p.slot != null && p.slot < names.length && (!p.subject || p.subject === names[p.slot]));
+      }).sort(function (a, b) {
           return (a.slot == null ? 0 : a.slot) - (b.slot == null ? 0 : b.slot);
         }).map(function (p) {
           return {
             blob: p.blob, thumb: p.thumb, width: p.width, height: p.height,
             latitude: p.latitude, longitude: p.longitude, source: p.source,
             takenAt: p.takenAt, sealCode: p.sealCode, sealDigest: p.sealDigest, sealAlgo: p.sealAlgo,
-            slot: p.slot == null ? null : p.slot
+            slot: p.slot == null ? null : p.slot, subject: p.subject || ''
           };
         });
 
@@ -3723,6 +4450,14 @@
         record.segment = draft.segment;
         record.kp = draft.kp;
         record.condition = draft.condition;
+        if (draft.skipped && draft.skipFrom) {
+          // v65: a stretch not walked -- no condition, finding or assets of its own
+          record.skipped = true;
+          record.skipFrom = draft.skipFrom;
+          record.skipReason = draft.skipReason;
+          record.skipNote = String(draft.skipNote).trim();
+          record.condition = W.conditions[0].label;
+        }
         record.other = draft.condition === SA.WT.CONDITION_OTHER ? String(draft.other).trim() : '';
         record.extraNote = draft.condition === SA.WT.CONDITION_OTHER ? '' : String(draft.extraNote).trim();
       } else if (draft.kind === 'lds') {
@@ -3739,12 +4474,49 @@
         record.from = String(draft.from).trim();
         record.to = String(draft.to).trim();
         record.approvedBy = String(draft.approvedBy).trim();
+        if (draft.mirror) record.mirror = draft.mirror;      // a form begun on v65-v67
+        record.items = filledItems(draft).map(function (i) {
+          return { name: String(i.name).trim(), qty: String(i.qty).trim(), unit: String(i.unit).trim() };
+        });
+        record.manifestNo = String(draft.manifestNo).trim().toUpperCase();
+        record.carriedBy = draft.carriedBy;
+        record.carrier = String(draft.carrier).trim();
+        record.plate = draft.carriedBy === S.CARRIED_BY_HAND ? '' : plateText(draft.plate);
+      } else if (draft.kind === 'vehicle') {
+        ['direction', 'vehicleTime', 'vehicleType', 'mirror'].forEach(function (k) { record[k] = draft[k]; });
+        record.plate = plateText(draft.plate);
+        record.driver = String(draft.driver).trim();
+        record.passengers = Number(draft.passengers) || 0;
+        record.company = String(draft.company).trim();
+        record.purpose = draft.direction === 'Masuk' ? String(draft.purpose).trim() : '';
+        record.mirrorReason = draft.mirror === S.MIRROR_NOT_DONE ? draft.mirrorReason : '';
+        record.mirrorNote = record.mirrorReason === 'Lainnya' ? String(draft.mirrorNote).trim() : '';
+        record.vehicleFinding = draft.mirror === S.MIRROR_FOUND ? String(draft.vehicleFinding).trim() : '';
+      } else if (draft.kind === 'social') {
+        ['socialTime', 'socialSegment', 'socialKp'].forEach(function (k) { record[k] = draft[k]; });
+        ['place', 'audienceOther', 'keyPerson', 'topicOther', 'response'].forEach(function (k) { record[k] = String(draft[k]).trim(); });
+        record.audience = draft.audience.slice();
+        record.topics = draft.topics.slice();
+        record.people = Number(draft.people) || 0;
       } else if (draft.kind === 'body') {
+        record.direction = draft.direction;
+        record.category = draft.category;
+        record.method = draft.method;
+        record.people = Number(draft.people) || 0;
+        record.names = SA.secRecords.lines(draft.names).join('\n');
+        record.company = String(draft.company).trim();
+        record.purpose = draft.direction === 'Masuk' ? String(draft.purpose).trim() : '';
+        record.visiting = draft.direction === 'Masuk' ? String(draft.visiting).trim() : '';
         record.bodyTime = draft.bodyTime;
         record.bodyResult = draft.bodyResult;
         record.bodyFinding = draft.bodyResult === 'found' ? String(draft.bodyFinding).trim() : '';
       } else if (draft.kind === 'check') {
         record.hour = draft.hour;
+        if (draft.missed) {
+          record.missed = true;
+          record.missedReason = draft.missedReason;
+          record.missedNote = String(draft.missedNote).trim();
+        }
       } else if (draft.kind === 'patrol') {
         record.point = draft.point;
         record.area = draft.point || String(draft.area).trim();
@@ -3757,14 +4529,21 @@
           record.pass = pass.name;
           record.passNo = pass.n;
         }
-        record.check = String(draft.check).trim();
+        record.check = draft.skipped ? '' : String(draft.check).trim();
+        if (draft.skipped && draft.point) {
+          record.skipped = true;
+          record.skipReason = draft.skipReason;
+          record.skipNote = String(draft.skipNote).trim();
+          record.facility = '';
+          record.patrolResult = 'none';
+        }
         record.weather = draft.weather;
         record.road = draft.road;
         record.traffic = String(draft.traffic).trim() || P.NIHIL;
         record.crash = String(draft.crash).trim() || P.NIHIL;
         record.gangguanSummary = gangguanSummary();
-        record.patrolResult = draft.patrolResult;
-        record.patrolFinding = draft.patrolResult === 'found' ? String(draft.patrolFinding).trim() : '';
+        if (!record.skipped) record.patrolResult = draft.patrolResult;
+        record.patrolFinding = record.patrolResult === 'found' ? String(draft.patrolFinding).trim() : '';
         record.fieldInterview = String(draft.fieldInterview).trim();
         rememberPatrol(record);
       } else if (draft.kind === 'pstart') {
@@ -3785,7 +4564,7 @@
         record.visitors = Number(draft.visitors) || 0;
         record.visitTimes = draft.visitTimes.slice();
         record.situation = String(draft.situation).trim() || O.SITUATION;
-      } else if (draft.team === 'mgmt' && (draft.kind === 'giat' || draft.kind === 'event')) {
+      } else if (draft.kind === 'giat' || draft.kind === 'event') {
         Object.assign(record, SA.mgmtRecords.fields(draft));
       } else if (draft.kind === 'close') {
         record.closeTime = draft.closeTime;
@@ -3810,8 +4589,8 @@
       }
 
       if (draft.kind === 'wtkp') {
-        record.assets = SA.wtAssetCounts(draft);    // counts per condition, the zeros left out
-        record.buildings = Object.assign({}, draft.buildings);
+        record.assets = record.skipped ? {} : SA.wtAssetCounts(draft);    // counts per condition, the zeros left out
+        record.buildings = record.skipped ? {} : Object.assign({}, draft.buildings);
       }
       // A finding keeps what was done and whether it is finished.
       if (SA.findings.is(record)) {
@@ -3819,13 +4598,18 @@
         if (record.kind !== 'incident') record.followUp = String(draft.followUp).trim();
       }
 
-      return SA.db.add(record).then(function (saved) {
+      var clear = keptFields(draft) ? [keptKey(draft.team, draft.kind), keptPhotosKey(draft.team, draft.kind)] : FORM_KEYS;
+      return SA.db.add(record, { uid: draft.uid, clear: clear }).then(function (saved) {
         // Closing a finding marks the original, so Riwayat shows it closed.
         if (saved.kind !== 'close' || !saved.ref || saved.ref.id == null) return saved;
         return SA.db.markClosed(saved.ref.id, saved.timestamp).then(function () { return saved; });
       });
     }).then(function (saved) {
       if (keptFields(draft)) clearKept(draft.team, draft.kind);   // sent: nothing left to keep
+      state.saving = false;
+      if (formUid) formStore.drop(formUid).catch(function () {});
+      formUid = '';
+      formSig = '';
       button.disabled = false;
       button.innerHTML = label;
       releasePhotoUrls(state.photos);
@@ -3836,7 +4620,7 @@
         var ps = state.sessions.patrol;
         ps.kmStart = saved.kmStart;
         ps.started = true;
-        SA.db.setPref('patrolSession', ps);
+        saveSession('patrol');
         if (redoStart) {
           redoStart = false;
           toast('KM awal diganti: ' + saved.kmStart);
@@ -3852,6 +4636,7 @@
       toast('Tersimpan.');
       openSend(saved);
     }).catch(function (error) {
+      state.saving = false;
       button.disabled = false;
       button.innerHTML = label;
       toast('Gagal menyimpan: ' + describe(error) + '. Laporan masih di layar — coba lagi.');
@@ -3941,6 +4726,10 @@
 
     $('send-new-shift').classList.toggle('hidden', sending.record.kind !== 'shift' && sending.record.kind !== 'pend');
     $('send-next').classList.toggle('hidden', sending.record.kind !== 'wtkp');
+    // Only for the shift on the phone: from Riwayat an older vehicle's goods would be filed under today's crew
+    var live = sending.record.team === 'security' && !!state.session && inShift(sending.record, state.session, 'security');
+    $('send-goods').classList.toggle('hidden', !(live && sending.record.kind === 'vehicle'));
+    $('send-gate').classList.toggle('hidden', !(live && GATE_KINDS.test(sending.record.kind)));
     /* LDS names people with @-tags. Tags only notify when picked from
        WhatsApp's own list, so the guard adds them there before sending. */
     $('send-tags').classList.toggle('hidden', sending.record.kind !== 'lds');
@@ -3950,6 +4739,15 @@
 
   $('send-back').addEventListener('click', function () { goMain(); });
   $('send-next').addEventListener('click', function () { openReport('wtkp'); });
+  $('send-gate').addEventListener('click', openGate);
+  /* The goods in a vehicle just reported: its plate, driver and way are not typed again (v68). */
+  $('send-goods').addEventListener('click', function () {
+    var r = state.sending && state.sending.record;
+    if (!r) return;
+    var out = r.direction === 'Keluar';
+    openReport('access', null, null, null, null, { direction: out ? 'Barang keluar' : 'Barang masuk',
+      from: out ? r.post : r.company || '', to: out ? '' : r.post, carriedBy: 'Kendaraan', plate: r.plate, carrier: r.driver });
+  });
 
   /* Send one report: photos with the caption, or -- the fallback (v36), when
      WhatsApp says "Tidak dapat mengirim pesan kosong" -- the photos alone
@@ -4249,7 +5047,7 @@
       var doneCount = mine.length - fresh.length;
       var session = currentSession();
       var pool = state.includeExported ? mine : fresh;
-      var earlier = pool.filter(function (r) { return !session || r.sessionId !== session.id; });
+      var earlier = pool.filter(function (r) { return !inShift(r, session, team); });
       state.chosen = state.olderOnly ? earlier : pool;
       var chosen = state.chosen.filter(inExcel);   // what the sheets will hold
 
@@ -4315,15 +5113,22 @@
     if (!handover || !chosen.length) return { text: '', block: false };
     var kind = handover[0], name = handover[1];
     var done = {};
-    all.forEach(function (r) { if (r.kind === kind) done[r.sessionId] = true; });
     var session = currentSession();
+    // Grouped by the shift itself: one shift can hold reports under two ids (see shiftKey)
+    var groups = {};
+    all.forEach(function (r) {
+      if (r.kind !== 'close' && !groups[r.sessionId]) groups[r.sessionId] = shiftKey(r.team || 'security', r);
+    });
+    function group(r) { return groups[r.sessionId] || r.sessionId; }
+    function running(id) { return !!session && (id === session.id || id === shiftKey(team, session)); }
+    all.forEach(function (r) { if (r.kind === kind) done[group(r)] = true; });
     // The first report of each shift that has no handover report yet.
     var missing = {};
     chosen.forEach(function (r) {
-      if (r.sessionId && r.kind !== kind && !done[r.sessionId] && !missing[r.sessionId]) missing[r.sessionId] = r;
+      if (r.sessionId && r.kind !== kind && !done[group(r)] && !missing[group(r)]) missing[group(r)] = r;
     });
-    var current = !!(session && missing[session.id]);
-    var older = Object.keys(missing).filter(function (id) { return !session || id !== session.id; }).map(function (id) {
+    var current = Object.keys(missing).some(running);
+    var older = Object.keys(missing).filter(function (id) { return !running(id); }).map(function (id) {
       var r = missing[id];
       return moduleOf(team).where(r) + ' ' + (r.shift || '') + ' ' + (r.shiftDate || r.date || '');
     });
@@ -4397,7 +5202,8 @@
       arrangeExportButtons();
       $('export-ready').classList.remove('hidden');
       button.classList.add('hidden');
-      status.textContent = 'File siap.';
+      status.textContent = 'File siap.' + (SA.xlsx.unreadable ? ' ' + SA.xlsx.unreadable +
+        ' foto rusak di HP ini, diganti gambar kecil — ambil fotonya dari grup WhatsApp.' : '');
     }).catch(function (error) {
       button.disabled = false;
       status.textContent = 'Gagal: ' + describe(error);
@@ -4503,10 +5309,9 @@
     SA.db.all().then(function (all) {
       var team = currentTeam();
       var session = currentSession();
-      var current = session ? session.id : null;
       var exported = all.filter(function (r) { return (r.team || 'security') === team && r.exportedAt; });
       var done = exported.filter(function (r) {
-        return r.sentAt && r.sessionId !== current && !keepOpen(r, new Date());
+        return r.sentAt && !inShift(r, session, team) && !keepOpen(r, new Date());
       });
       var kept = exported.length - done.length;
       if (!done.length) {
@@ -4533,7 +5338,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v64';
+  var BUILD = 'v69';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 
@@ -4610,6 +5415,54 @@
     }).catch(function () {});
   }
 
+  /* Does the phone promise not to clear this app's storage (v67)? Chrome decides by itself -- the icon on the home
+     screen is what helps -- so it is asked at every start of a shift, and the answer is on the version line. */
+  var persisted = null;
+  function askPersist() {
+    if (!navigator.storage || !navigator.storage.persist) return;
+    navigator.storage.persist().then(function (yes) {
+      if (persisted === yes) return;
+      persisted = yes;
+      refreshWhere();
+    }).catch(function () {});
+  }
+
+  var recovered = 0;        // reports the second copy put back at this start
+
+  /* Died without closing (v67). Each copy of the app holds a lock named after itself and leaves a note of where it was;
+     a note whose lock is gone was left by one that never got to close. Counted only when it was on screen, or had
+     a form open (the camera in front of it): Android ending an idle app is ordinary. */
+  var ALIVE = 'laporan-alive:';
+  var aliveId = ALIVE + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  var CRASH_LOG_MAX = 60;
+
+  function noteAlive() {
+    var screen = SCREENS.filter(function (s) { return $('screen-' + s).classList.contains('active'); })[0] || '';
+    try {
+      localStorage.setItem(aliveId, JSON.stringify({ at: SA.timestampOf(new Date()).slice(0, 16), screen: screen,
+        hidden: document.hidden, build: BUILD }));
+    } catch (e) { /* storage full or blocked: only the diagnosis is lost */ }
+  }
+
+  function collectCrashes() {
+    if (!navigator.locks || !navigator.locks.query) return Promise.resolve();
+    navigator.locks.request(aliveId, function () { return new Promise(function () {}); }).catch(function () {});
+    return navigator.locks.query().then(function (locks) {
+      var alive = (locks.held || []).concat(locks.pending || []).map(function (l) { return l.name; });
+      var dead = [];
+      Object.keys(localStorage).forEach(function (key) {
+        if (key.indexOf(ALIVE) !== 0 || key === aliveId || alive.indexOf(key) !== -1) return;
+        var note = JSON.parse(localStorage.getItem(key) || 'null');
+        localStorage.removeItem(key);
+        if (note && (!note.hidden || note.screen === 'report')) dead.push(note);
+      });
+      if (!dead.length) return;
+      return SA.db.getPref('crashLog', []).then(function (log) {
+        return SA.db.setPref('crashLog', (log || []).concat(dead).slice(-CRASH_LOG_MAX));
+      });
+    }).catch(function () {});
+  }
+
   /** Writes down what is about to be deleted, and by which button. */
   function logDeletion(records, how) {
     return SA.db.getPref('deleteLog', []).then(function (log) {
@@ -4623,12 +5476,25 @@
 
   /** 'data HP sejak 2026-11-02 15:20 · 3 dihapus (7 hari)' -- empty when there is nothing to say. */
   function dataNote() {
-    return SA.db.getPref('deleteLog', []).then(function (log) {
+    return Promise.all([SA.db.getPref('deleteLog', []), SA.db.getPref('crashLog', []),
+      SA.db.getPref('restoreLog', [])]).then(function (logs) {
       var week = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      var recent = (log || []).filter(function (e) { return SA.parseDate(e.at.slice(0, 10)).getTime() >= week; });
+      function ofWeek(log) {
+        return (log || []).filter(function (e) { return SA.parseDate(e.at.slice(0, 10)).getTime() >= week; });
+      }
+      var recent = ofWeek(logs[0]);
+      var crashes = ofWeek(logs[1]);
       var parts = [];
       if (dataSince && dataSince.fresh) parts.push('data HP sejak ' + dataSince.at);
       if (recent.length) parts.push(recent.length + ' dihapus (7 hari)');
+      if (crashes.length) {
+        var camera = crashes.filter(function (c) { return c.hidden; }).length;
+        parts.push(crashes.length + '× mati sendiri (7 hari' + (camera ? ', ' + camera + ' saat kamera' : '') + ')');
+      }
+      var back = ofWeek(logs[2]).reduce(function (sum, e) { return sum + e.n; }, 0);
+      if (back) parts.push(back + ' laporan dipulihkan (7 hari)');
+      if (SA.db.unreadable) parts.push(SA.db.unreadable + ' laporan tidak terbaca');
+      if (persisted === false) parts.push('penyimpanan belum dikunci');
       return parts.join(' · ');
     }).catch(function () { return ''; });
   }
@@ -4682,11 +5548,20 @@
     buildPostChips();
     renderGps();
 
-    SA.db.getPref('team', '').then(function (team) {
+    SA.backup.recover().then(function (n) {
+      if (!n) return null;
+      recovered = n;
+      return SA.db.getPref('restoreLog', []).then(function (log) {
+        return SA.db.setPref('restoreLog', (log || []).concat([{ at: SA.timestampOf(new Date()).slice(0, 16), n: n }]).slice(-60));
+      }).catch(function () {});
+    }).then(function () { return SA.db.getPref('team', ''); }).then(function (team) {
       state.team = team || '';
       return Promise.all(Object.keys(MODULES).map(function (team) {
         var module = MODULES[team];
-        return SA.db.getPref(module.prefKey, null).then(function (session) {
+        return SA.db.getPref('pastSessions:' + team, {}).then(function (past) {
+          pastSessions[team] = past || {};
+          return SA.db.getPref(module.prefKey, null);
+        }).then(function (session) {
           if (!module.valid(session)) return;
           // A shift saved under a post's old name carries on under the new one.
           if (session.post && SA.canonicalPost(session.post) !== session.post) {
@@ -4695,6 +5570,7 @@
           }
           if (module.refresh && module.refresh(session)) SA.db.setPref(module.prefKey, session);
           state.sessions[team] = session;
+          rememberSession(team);
           SA.photo.preload(module.sessionBadge(session));
         });
       }));
@@ -4704,30 +5580,49 @@
       buildPatrolChips();
       return SA.db.getPref('patrolAreas', []).then(function (areas) { patrolAreas = areas || []; });
     }).then(function () {
-      if (MODULES[state.team]) goMain();
-      else show('team');
+      if (!MODULES[state.team]) { show('team'); return; }
+      return reopenForm().then(function (opened) { if (!opened) goMain(); });
+    }).then(function () {
+      if (recovered) toast(recovered + ' laporan dipulihkan dari cadangan di HP.');
+      ensureDataSince().then(collectCrashes).then(refreshWhere);   // also prints the version line
+      // Reports without a second copy get one (the update to v67); old copies go
+      // The settings too: the shift running since before the update has no copy yet
+      ['team', 'dataSince', 'deleteLog', 'patrolAreas'].concat(Object.keys(MODULES).map(function (team) {
+        return MODULES[team].prefKey;
+      })).forEach(function (key) {
+        SA.db.getPref(key, null).then(function (value) {
+          if (value !== null) SA.backup.putNote('pref:' + key, value);
+        }).catch(function () {});
+      });
+      setTimeout(function () { SA.db.all().then(function (all) { return SA.backup.tidy(all); }).catch(function () {}); }, 4000);
     }).catch(function (error) {
       show('team');
-      toast('Gagal memulai: ' + describe(error));
+      toast('Gagal memulai: ' + describe(error) + '. Tutup aplikasi dan buka lagi.');
+      refreshWhere();
     });
 
     SA.geo.watch(function (update) { state.gps = update; renderGps(); });
 
     // Keeps a shift's photographs from being evicted under storage pressure.
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    askPersist();
 
     // The due line goes stale as the clock moves; refresh it while visible.
     setInterval(function () {
       if (state.session && $('screen-main').classList.contains('active')) renderMain(true);
       if (state.sessions.patrol && $('screen-p-main').classList.contains('active')) renderPatrolMain(true);
     }, 60000);
+    window.addEventListener('pagehide', function () {
+      saveForm(true);
+      try { localStorage.removeItem(aliveId); } catch (e) { /* nothing to clear */ }
+    });
+    window.addEventListener('pageshow', noteAlive);
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) return;
+      noteAlive();
+      if (document.hidden) { saveForm(true); return; }
       if (state.session && $('screen-main').classList.contains('active')) renderMain();
       if (state.sessions.patrol && $('screen-p-main').classList.contains('active')) renderPatrolMain();
     });
 
-    ensureDataSince().then(refreshWhere);   // also prints the version line
     SA.db.onChange(refreshWhere);         // the report count follows every add and delete
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').then(function (registration) {

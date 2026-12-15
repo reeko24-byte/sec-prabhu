@@ -541,7 +541,38 @@
     }).catch(function () { return blob; });      // never lose a photo over its size
   }
 
+  /** A grey picture that says so, where a photo was. */
+  function missingPicture() {
+    var canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 480;
+    var g = canvas.getContext('2d');
+    g.fillStyle = '#E5E7EB';
+    g.fillRect(0, 0, 640, 480);
+    g.fillStyle = '#374151';
+    g.font = '600 34px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('Foto tidak terbaca di HP', 320, 250);
+    return SA.photo.jpeg(canvas, 0.8);
+  }
+
+  /* One photo whose file is damaged or gone used to stop the whole Excel, and every report with it (v67). Tried
+     twice (a phone short of memory fails for a moment), then its thumbnail, then a picture that says so. */
+  function photoBytes(picture) {
+    function read(blob) { return shrink(blob).then(bytesOf); }
+    return read(picture.blob).catch(function () {
+      return new Promise(function (resolve) { setTimeout(resolve, 300); }).then(function () { return read(picture.blob); });
+    }).catch(function (error) {
+      if (typeof document === 'undefined' || !SA.photo) throw error;
+      SA.xlsx.unreadable += 1;
+      return (picture.small ? bytesOf(picture.small) : Promise.reject(error)).catch(function () {
+        return missingPicture().then(bytesOf);
+      });
+    });
+  }
+
   SA.xlsx = {
+    unreadable: 0,               // photos the last file could not read in full
     PHOTO_WIDTH_CM: PHOTO_WIDTH_CM,
     PHOTO_HEIGHT_CM: PHOTO_HEIGHT_CM,
 
@@ -553,9 +584,10 @@
      */
     build: function (sheets, onProgress, options) {
       options = options || {};
+      SA.xlsx.unreadable = 0;
       var primary = options.primary || '0090C8';
       var logo = options.logo && options.logo.blob ? options.logo : null;
-      var media = [];                 // photo blobs, numbered across the whole file
+      var media = [];                 // the pictures, numbered across the whole file
       var entries = [];
 
       sheets.forEach(function (sheet, sheetIndex) {
@@ -573,7 +605,7 @@
         sheet.rows.forEach(function (row, rowIndex) {
           (row.pictures || []).forEach(function (picture) {
             if (!picture || !picture.blob) return;
-            media.push(picture.blob);
+            media.push(picture);
             targets.push('image' + media.length + '.jpeg');
             placements.push({
               row: ROW_HEADER + rowIndex,      // 0-based: header is row ROW_HEADER - 1
@@ -606,10 +638,10 @@
         ? bytesOf(logo.blob).then(function (data) { entries.push({ name: 'xl/media/logo.png', data: data }); })
         : Promise.resolve();
 
-      return media.reduce(function (chain, blob, index) {
+      return media.reduce(function (chain, picture, index) {
         return chain.then(function () {
           if (onProgress) onProgress(index, media.length);
-          return yieldToMain().then(function () { return shrink(blob); }).then(bytesOf).then(function (data) {
+          return yieldToMain().then(function () { return photoBytes(picture); }).then(function (data) {
             entries.push({ name: 'xl/media/image' + (index + 1) + '.jpeg', data: data });
           });
         });

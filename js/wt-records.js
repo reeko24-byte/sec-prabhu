@@ -8,6 +8,8 @@
  *   wtkp: segment, kp ("25+666"), condition, other, extraNote (v50: Aman, a line for the group),
  *         assets {patok: {Baik: 2, Rusak: 1}, ...}   counts per condition (v38;
  *                before: {patok: 'Baik'} = one), buildings {rumah: 2, ...}
+ *         skipped (v65): true when the stretch from skipFrom to kp could not be walked -- skipReason
+ *           (W.SKIP_REASONS), skipNote and one photo; no condition or assets
  *   close: closeTime, followUp, ref {..}      closing an Open finding
  *   findings (Lainnya, LDS found): followUp, status -- see findings.js
  *   lds:  ldsTime, ldsSegment, ldsKp, landmark, radius, result ('none'|'found'), finding
@@ -150,6 +152,46 @@
 
     teamLabel: function (record) { return 'Tim WT ' + record.teamNo; },
 
+    /** "Banjir — rawa setinggi pinggang" */
+    skipText: function (record) {
+      return [String(record.skipReason || '').trim(), String(record.skipNote || '').trim()].filter(Boolean).join(' — ');
+    },
+
+    /**
+     * Walking in order (v65): for a KP report `draft`, null when it may be sent, else
+     * {last: '25+600', gap: metres} -- the team's last KP on this segment today is more than
+     * W.KP_STEP_MAX away, so the stretch between is reported skipped first. A skip ends at its kp.
+     */
+    gap: function (draft, records) {
+      if (!W.SEQUENCE_FROM || String(draft.date || '') < W.SEQUENCE_FROM) return null;
+      var here = SA.kpMeters(draft.kp);
+      if (here === null || !draft.segment) return null;
+      var before = (records || []).filter(function (r) {
+        return r.kind === 'wtkp' && r !== draft && r.segment === draft.segment && r.date === draft.date &&
+          SA.kpMeters(r.kp) !== null;
+      }).sort(function (a, b) { return String(a.timestamp || '') < String(b.timestamp || '') ? -1 : 1; });
+      if (!before.length) return null;
+      var last = before[before.length - 1].kp;
+      var gap = Math.abs(here - SA.kpMeters(last));
+      return gap > W.KP_STEP_MAX ? { last: last, gap: gap } : null;
+    },
+
+    /** A stretch that could not be walked (v65): where, why -- the photo shows it. */
+    skipCaption: function (record) {
+      var seg = SA.wtSegment(record.segment);
+      return ['LAPORAN TEAM WT ' + record.teamNo + ' — KP TIDAK DAPAT DILALUI']
+        .concat((record.officers || []).map(function (n) { return '👷‍♂️  ' + n; }))
+        .concat(['',
+          kpField('Zone', zoneOfSegment(record.segment, record.zone)),
+          kpField('Segmen', seg ? seg.id + ' (' + seg.name + ')' : record.segment),
+          kpField('Kp', SA.kpPrint(record.skipFrom) + ' s/d ' + SA.kpPrint(record.kp)),
+          RULE, 'Note :',
+          'Izin lapor pak, Team WT ' + record.teamNo + ' tidak dapat melakukan penyisiran di segment ' +
+            record.segment + ' KP ' + SA.kpPrint(record.skipFrom) + ' s/d KP ' + SA.kpPrint(record.kp) + '.',
+          'Kendala: ' + (String(record.skipReason || '').trim() || '-') + '. ' + SA.sentence(record.skipNote),
+          'Dokumentasi kendala terlampir.']).join('\n');
+    },
+
     caption: function (record) {
       if (record.kind === 'lds') return SA.lds.caption(record, SA.wtRecords.teamLabel(record));
       if (record.kind === 'incident') return SA.wtRecords.incident(record);
@@ -158,7 +200,7 @@
           ['UPDATE TEMUAN ' + SA.wtRecords.teamLabel(record).toUpperCase(), ''],
           ticks(record.officers));
       }
-      return SA.wtRecords.kpCaption(record);
+      return record.skipped ? SA.wtRecords.skipCaption(record) : SA.wtRecords.kpCaption(record);
     },
 
     /* The KP report as the group reads it (Billy, 2026-10-22): the crew, the
@@ -214,6 +256,7 @@
       if (record.kind === 'incident') return 'Kejadian · ' + SA.secCaption.incidentName(record);
       if (record.kind === 'lds') return 'LDS · Seg ' + record.ldsSegment + ' KP ' + SA.kpPrint(record.ldsKp);
       if (record.kind === 'close') return 'Tutup Temuan · ' + ((record.ref || {}).label || '');
+      if (record.skipped) return 'Dilewati KP ' + SA.kpPrint(record.skipFrom) + '–' + SA.kpPrint(record.kp) + ' · Seg ' + record.segment;
       return 'KP ' + SA.kpPrint(record.kp) + ' · Seg ' + record.segment;
     },
 
@@ -239,6 +282,12 @@
         ];
       }
       var seg = SA.wtSegment(report.segment);
+      if (report.skipped) {
+        return ['KP TIDAK DAPAT DILALUI · TIM ' + report.teamNo + ' · ' + zoneOfSegment(report.segment, report.zone),
+          'Segment ' + SA.wtSegmentText(report.segment) + (seg ? ' · ' + SA.sizeText(seg.size) : ''),
+          'KP ' + SA.kpPrint(report.skipFrom) + ' s/d ' + SA.kpPrint(report.kp),
+          ('Kendala: ' + SA.wtRecords.skipText(report)).slice(0, 96), crew];
+      }
       var c = conditionOf(report.condition);
       return [
         'LAPORAN TEAM WT · TIM ' + report.teamNo + ' · ' + zoneOfSegment(report.segment, report.zone),
@@ -256,6 +305,7 @@
         ? [report.ldsSegment, report.ldsKp, report.ldsTime, report.result]
         : report.kind === 'close' ? [report.closeTime, (report.ref || {}).label || '', '', '']
         : report.kind === 'incident' ? [SA.secCaption.incidentName(report), '', '', '']
+        : report.skipped ? [report.segment, report.kp, 'SKIP ' + (report.skipFrom || ''), SA.wtRecords.skipText(report)]
         : [report.segment, report.kp, report.condition, ''];
       return ['WT2', timestamp, report.kind, 'T' + report.teamNo].concat(where).concat([
         (report.officers || []).join('+'),
@@ -286,7 +336,11 @@
         col('Note', 44, 'text', noteOf),
         col('Catatan Tambahan', 36, 'text', 'extraNote'),       // Aman, a line for the group (v50)
         col('Tindak Lanjut', 30, 'text', 'followUp'),
-        col('Status', 10, 'center', SA.findings.status)
+        col('Status', 10, 'center', SA.findings.status),
+        // v65: a stretch that could not be walked -- Dilewati Dari KP up to KP; not a KP walked
+        col('Dilewati', 9, 'center', function (r) { return r.skipped ? 'Ya' : ''; }),
+        col('Dilewati Dari KP', 11, 'center', function (r) { return r.skipped ? SA.kpPrint(r.skipFrom) : ''; }),
+        col('Alasan Dilewati', 40, 'text', function (r) { return r.skipped ? SA.wtRecords.skipText(r) : ''; })
       ].concat([].concat.apply([], W.assets.map(function (a) {
         // One number per cell (Billy): "Warning Sign Baik", "... Rusak", "... Hilang".
         return W.ASSET_STATES.map(function (st) {
