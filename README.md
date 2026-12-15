@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v69`)
-- `BUILD` in `js/app.js` (now `v69`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v70`)
+- `BUILD` in `js/app.js` (now `v70`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v69 · cache v69`; if the two differ, the new version downloaded but the app
+`kode v70 · cache v70`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1253,3 +1253,13 @@ shift before keeps its old list, in the app and in the office tool (`rekap_haria
 **Upload v69**: js/patrol-options.js, js/app.js, sw.js on top of v68; from an older version the whole folder (index.html,
 styles.css, sw.js, js). Tested: every patrol walked through both passes in any order the lock allows, also with the update
 arriving in the middle of a shift; stress test 24 of 24 (`hasil/v69a_run.txt`).
+
+## v70 (2026-12-16) — Patrol 3's order, and no patrol report without a photo
+
+- PATROL 3 in `checkpointLists` from the 16 December shift: 05-PR-001, 03-SBV-001, KP 9+200, 05-PL-001, Control Box
+  KP 25+300, 03-SBV-002 A. The same six points.
+- PATROL 5: KP 27+000 (7) before TP 021 (8), from the same shift, as its crews drive it.
+- `photoRule`: every Patrol report needs at least one photo before Simpan (LDS still four). In Akhir Shift the KM
+  awal photo comes along by itself and a photo of the KM akhir is required. The other teams are unchanged.
+
+**Upload v70**: js/patrol-options.js, js/app.js, sw.js on top of v69. Stress test: `hasil/v70a_run.txt`, scenario 25 is new.

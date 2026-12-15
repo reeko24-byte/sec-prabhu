@@ -3740,7 +3740,10 @@
     return missing;
   }
 
-  /** What saving needs on top of that. Only access control requires photos. */
+  /** Akhir Shift: the photos taken at the end, without the start's. */
+  function endPhotos() { return state.photos.filter(function (p) { return p.source !== 'start'; }).length; }
+
+  /** What saving needs on top of that. photoRule says which reports require photos. */
   function missingForSave() {
     var draft = state.draft;
     var missing = missingForPhoto();
@@ -3811,8 +3814,10 @@
       if (unexplained) missing.push('justifikasi ' + unexplained + ' titik yang belum dicek (tulis alasannya, bukan "-")');
     }
     var rule = photoRule(draft);
-    if (!usesSlots(draft) && rule.required && state.photos.length < rule.required) {
-      missing.push('foto (' + (rule.required - state.photos.length) + ' lagi)');
+    // Akhir Shift: the KM awal photo comes along by itself; the KM akhir one is taken here (Billy, 2026-12-16)
+    var own = draft.kind === 'pend' ? endPhotos() : state.photos.length;
+    if (!usesSlots(draft) && rule.required && own < rule.required) {
+      missing.push(draft.kind === 'pend' ? 'foto KM akhir' : 'foto (' + (rule.required - own) + ' lagi)');
     }
     if (draft.kind === 'access') {
       var goods = filledItems(draft);
@@ -3881,6 +3886,8 @@
       return { min: 1, max: 2, required: 1, cap: 2 };
     }
     var hint = S.photoHint[kind];
+    // No patrol report without a photo (Billy, 2026-12-16: one went out by a slip of the finger)
+    if (draft.team === 'patrol') return { min: hint.min, max: hint.max, required: 1, cap: S.MAX_PHOTOS };
     return { min: hint.min, max: hint.max, required: 0, cap: S.MAX_PHOTOS };
   }
 
@@ -4136,7 +4143,9 @@
     var damaged = draft.kind === 'wtkp' ? damagedAssets(draft) : [];
 
     $('photos-label').textContent = 'Foto · ' + taken;
-    $('photos-hint').textContent = !rule.required ? 'disarankan ' + rule.min + '–' + rule.max
+    $('photos-hint').textContent = draft.kind === 'pend'
+      ? 'wajib foto KM akhir' + (taken > endPhotos() ? ' · foto KM awal sudah ikut' : '')
+      : !rule.required ? 'disarankan ' + rule.min + '–' + rule.max
       : damaged.length ? 'wajib 3 + ' + damagedCount(damaged) + ' foto aset rusak/hilang (' +
         damaged.map(function (d) { return d.label + ' ' + d.n; }).join(', ') + ')'
       : rule.required === rule.max ? 'wajib ' + rule.required
@@ -4147,14 +4156,14 @@
       ? 'Sudah ' + rule.cap + ' foto — batas maksimum.'
       : missing.length ? 'Isi dulu: ' + missing.join(', ') + '.' : '';
 
-    /* The photo count is a suggestion, never a gate: a guard who has none, or
+    /* Where photoRule requires none, the photo count is a suggestion, never a gate: a guard who has none, or
        wants more, still sends. Only what the report cannot be written without
        blocks saving -- and for access control that includes its three photos. */
     var saveMissing = missingForSave();
     $('r-save').disabled = saveMissing.length > 0 || state.saving;
     $('r-blocker').textContent = saveMissing.length ? 'Isi dulu: ' + saveMissing.join(', ') + '.'
       : !rule.required && !taken ? 'Belum ada foto — tetap bisa dikirim.'
-      : !rule.required && taken < rule.min
+      : taken < rule.min
         ? taken + ' foto, disarankan ' + rule.min + '–' + rule.max + ' — tetap bisa dikirim.'
       : '';
 
@@ -5338,7 +5347,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v69';
+  var BUILD = 'v70';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 

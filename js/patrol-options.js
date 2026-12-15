@@ -186,6 +186,14 @@
         'Ventcock KP 32+500 Area Simpang Gelombang',
         '04-PR-001 Area Simpang Gelombang'
       ] },
+      { unit: 'PATROL 3', since: '2026-12-16', points: [             // v70 (Billy, 2026-12-16)
+        '05-PR-001 Libo Baru Mindal Segment 5',
+        '03-SBV-001 Desa Mindal Segment 3',
+        'KP 9+200 Segment 5',
+        '05-PL-001 GS Libo Segment 5',
+        'Control Box KP 25+300 Segment 3',
+        '03-SBV-002 A Barak Nias Surya Minang Segment 3'
+      ] },
       { unit: 'PATROL 5', since: '2026-12-16', points: [
         '01-PL-001 Area CGS 1 HO Segment 11A',
         'Tie In TP 30 Jl. V HO Segment 6, 11A-11B',
@@ -193,8 +201,8 @@
         'PL PR CGS 10 Jl. V HO Segment 6, 11A-11B',
         'SBV 001/002 Segment 6 KP 11+850 Simpang Bangko',
         'KP 6+500, 6+000, 18+000, 5+000 Jl. Arjuna Segment 6, 11B',
-        'Tie In TP 021 Simpang Pemburu Jl. Lintas Sumatra',
         'KP 27+000 Jl. Lintas Sumatra Segment 6',
+        'Tie In TP 021 Simpang Pemburu Jl. Lintas Sumatra',
         'Batang HO'
       ] },
       { unit: 'PATROL 6', since: '2026-12-16', points: [
