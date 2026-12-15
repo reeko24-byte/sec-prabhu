@@ -145,6 +145,8 @@
      * list of one, or every pass taken). Going out the list runs from whichever end the shift's first
      * tour was at (either end before it), coming back the other way; points at one site (SA.PATROL.sites)
      * open with the first of them.
+     * A shift begun before an update changed the list (v71) did not start at an end of it: going out, every
+     * point left is open; coming back starts at the end where going out stopped.
      */
     allowed: function (patrolId, records, shiftDate) {
       var P = SA.PATROL;
@@ -161,6 +163,21 @@
       var first = tours.length ? index[SA.patrolPointName(tours[0].point || tours[0].area).toLowerCase()] : null;
       // The first tour is at one end (or at a point sharing that end's site): its half gives the direction
       var forward = first === null || first <= (pts.length - 1) / 2;
+      var near = function (end) {                    // the end's own site, and one more (a deleted first report)
+        var site = (P.sites || []).filter(function (s) { return s.indexOf(pts[end].name) !== -1; })[0] || [];
+        return pts.some(function (p, i) {
+          return (i === end || site.indexOf(p.name) !== -1) && Math.abs(i - first) <= 1;
+        });
+      };
+      var otherList = first !== null && !near(0) && !near(pts.length - 1);
+      if (otherList) {
+        var seen = {}, last = first;
+        tours.forEach(function (r) {
+          var i = index[SA.patrolPointName(r.point || r.area).toLowerCase()];
+          if (!seen[i]) { seen[i] = true; last = i; }
+        });
+        forward = last > (pts.length - 1) / 2;       // where going out stopped
+      }
       var pass = pts.every(function (p) { return R.passes(p) >= 1; }) ? 2 : 1;
       if (pass > need) return null;
       var order = pts.slice();
@@ -171,6 +188,7 @@
       // Nothing checked yet: either end of the list
       if (first === null && pass === 1) names.push(pts[pts.length - 1].name);
       var left = open.map(function (p) { return p.name; });
+      if (otherList && pass === 1) names = left.slice();
       (P.sites || []).forEach(function (site) {
         if (site.some(function (n) { return names.indexOf(n) !== -1; })) {
           site.forEach(function (n) { if (left.indexOf(n) !== -1 && names.indexOf(n) === -1) names.push(n); });

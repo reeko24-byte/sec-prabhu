@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v70`)
-- `BUILD` in `js/app.js` (now `v70`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v71`)
+- `BUILD` in `js/app.js` (now `v71`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v70 · cache v70`; if the two differ, the new version downloaded but the app
+`kode v71 · cache v71`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1263,3 +1263,13 @@ arriving in the middle of a shift; stress test 24 of 24 (`hasil/v69a_run.txt`).
   awal photo comes along by itself and a photo of the KM akhir is required. The other teams are unchanged.
 
 **Upload v70**: js/patrol-options.js, js/app.js, sw.js on top of v69. Stress test: `hasil/v70a_run.txt`, scenario 25 is new.
+
+## v71 (2026-12-16) — Kembali the right way after a list change in the middle of a shift
+
+v70 changed Patrol 3's first point. A shift begun on v69 at the old first point (now no. 4) was read as begun at the far
+end, so Kembali opened no. 1 only. `allowed()` now sees that such a shift did not start at an end of the list: going out,
+every point left is open; coming back starts where going out stopped. A shift begun on the new list is unchanged.
+
+**Upload v71**: js/patrol-records.js, js/app.js, sw.js on top of v70. Checked with every patrol, every moment of updating,
+both ways (542 runs); in Chrome only scenarios 2 and 25 (a quick fix, the full stress test was not run).
+**When a list changes again: check the direction of Kembali for a shift under way, not only that it can be finished.**
