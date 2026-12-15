@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v71`)
-- `BUILD` in `js/app.js` (now `v71`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v72`)
+- `BUILD` in `js/app.js` (now `v72`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v71 · cache v71`; if the two differ, the new version downloaded but the app
+`kode v72 · cache v72`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1273,3 +1273,11 @@ every point left is open; coming back starts where going out stopped. A shift be
 **Upload v71**: js/patrol-records.js, js/app.js, sw.js on top of v70. Checked with every patrol, every moment of updating,
 both ways (542 runs); in Chrome only scenarios 2 and 25 (a quick fix, the full stress test was not run).
 **When a list changes again: check the direction of Kembali for a shift under way, not only that it can be finished.**
+
+## v72 (2026-12-16) — no hourly check without a photo
+
+Pengecekan (Security) needs at least one photo before Simpan. Guard Tour (one, v70) and the WT KP report (three) already
+did; so the three main reports are all locked. "Tandai" for an hour a partner sent is not a report and stays as it was.
+The Akhir Shift form's hint says the KM akhir photo is required.
+
+**Upload v72**: index.html, sw.js, js/app.js on top of v71. Stress scenario 26 is new.

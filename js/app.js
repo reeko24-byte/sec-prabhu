@@ -3886,8 +3886,8 @@
       return { min: 1, max: 2, required: 1, cap: 2 };
     }
     var hint = S.photoHint[kind];
-    // No patrol report without a photo (Billy, 2026-12-16: one went out by a slip of the finger)
-    if (draft.team === 'patrol') return { min: hint.min, max: hint.max, required: 1, cap: S.MAX_PHOTOS };
+    // No patrol report and no hourly check without a photo (Billy, 2026-12-16: some went out by a slip of the finger)
+    if (draft.team === 'patrol' || kind === 'check') return { min: hint.min, max: hint.max, required: 1, cap: S.MAX_PHOTOS };
     return { min: hint.min, max: hint.max, required: 0, cap: S.MAX_PHOTOS };
   }
 
@@ -5347,7 +5347,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v71';
+  var BUILD = 'v72';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 
