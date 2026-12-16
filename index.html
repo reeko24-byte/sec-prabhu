@@ -1069,7 +1069,7 @@
           <span>Keterangan kendala</span>
           <textarea id="r-p-skip-note" rows="2" placeholder="mis. Gerbang dikunci, penjaga tidak ada di tempat"></textarea>
         </label>
-        <p class="hint">Wajib 1 foto kendalanya (gerbang, jalan banjir, dll.), diambil langsung dengan kamera.</p>
+        <p class="hint">Wajib 1 foto kendalanya (gerbang, jalan banjir, dll.).</p>
       </div>
       <div id="r-p-checked">
       <label id="r-p-area-field" class="field hidden">
@@ -1189,7 +1189,7 @@
       <button id="take-photo" class="secondary"><svg width="20" height="20" aria-hidden="true"><use href="#i-camera"/></svg><span id="take-photo-text">Ambil foto dengan kamera</span></button>
       <button id="pick-gallery" class="secondary hidden"><svg width="20" height="20" aria-hidden="true"><use href="#i-image"/></svg>Galeri</button>
     </div>
-    <!-- v74: only on a phone that ended the app while its camera was open (camera.js) -->
+    <!-- The camera inside the app (js/camera.js) -->
     <button id="take-inapp" class="secondary hidden"><svg width="20" height="20" aria-hidden="true"><use href="#i-phone-camera"/></svg>Kamera di aplikasi</button>
     <p id="inapp-hint" class="hint hidden"></p>
     <p id="photo-blocker" class="hint"></p>
@@ -1327,10 +1327,11 @@
   </div>
   <div id="cam-live" class="cam-bar">
     <button id="cam-shoot" type="button" class="cam-shoot" aria-label="Ambil foto"></button>
-    <small>Pegang HP tegak</small>
+    <small id="cam-hold"></small>
   </div>
   <div id="cam-review" class="cam-bar cam-two hidden">
     <button id="cam-again" type="button" class="secondary">Ulangi</button>
+    <button id="cam-turn" type="button" class="secondary">Putar</button>
     <button id="cam-use" type="button" class="primary">Pakai foto</button>
   </div>
 </div>

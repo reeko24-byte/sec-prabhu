@@ -3659,9 +3659,7 @@
         button.addEventListener('click', function () {
           pendingSlot = slot;
           saveForm(true);
-          if (a[0] === 'camera-input') openPhoneCamera();
-          else if (a[0]) $(a[0]).click();
-          else shootInApp(name);
+          if (a[0]) $(a[0]).click(); else shootInApp(name);
         });
         actions.appendChild(button);
       });
@@ -3676,43 +3674,18 @@
     }
   }
 
-  /* The camera inside the app (v74, camera.js): only on a phone that has ended the app while its own camera was in
-     front, where the picture is lost. ?kamera=1 in the address turns it on by hand, ?kamera=0 off again. */
-  var inAppCamera = false;
-  var IN_APP_HINT = 'HP ini pernah menutup aplikasi saat kamera dibuka. Kalau fotonya hilang, pakai "Kamera di aplikasi"';
-
-  /* A mark while the phone's camera app is in front, gone when this app is back. Found at the next start: it ended
-     there. In the second copy's store, as the form is: localStorage (the crash note) reaches the disk seconds late,
-     and Android may end the app before that. */
-  var CAMERA_OUT = 'kameraKeluar';
-  var cameraOut = false;
-  function openPhoneCamera() {
-    cameraOut = true;
-    SA.backup.putNote(CAMERA_OUT, { at: Date.now() }).catch(function () {});
-    $('camera-input').click();
-  }
-  function cameraBack() {
-    if (!cameraOut) return;
-    cameraOut = false;
-    SA.backup.dropNote(CAMERA_OUT).catch(function () {});
-  }
-  $('camera-input').addEventListener('change', cameraBack);
-  $('camera-input').addEventListener('cancel', cameraBack);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) cameraBack(); });
+  /* The camera inside the app (camera.js), beside the phone's own: on every phone since v75 (Billy, 2026-12-16; in v74
+     only where Android had ended the app behind the camera). ?kamera=0 in the address hides it on this phone, ?kamera=1
+     shows it again. */
+  var inAppCamera = SA.camera.supported();
+  var IN_APP_HINT = 'Kalau aplikasi tertutup saat memotret, pakai "Kamera di aplikasi"';
 
   function checkInApp() {
     var asked = /[?&]kamera=([01])/.exec(location.search);
-    return (cameraOut ? Promise.resolve(null) : SA.backup.getNote(CAMERA_OUT)).then(function (died) {
-      if (!died) return null;
-      SA.backup.dropNote(CAMERA_OUT).catch(function () {});
-      return SA.db.getPref('inAppCamera', null).then(function (was) {
-        return was === null ? SA.db.setPref('inAppCamera', true) : null;      // turned off by hand stays off
-      });
-    }).then(function () { return asked ? SA.db.setPref('inAppCamera', asked[1] === '1') : null; }).catch(function () {})
-      .then(function () { return Promise.all([SA.db.getPref('inAppCamera', null), SA.db.getPref('crashLog', [])]); })
-      .then(function (got) {
-        inAppCamera = SA.camera.supported() && (got[0] === null ?
-          (got[1] || []).some(function (c) { return c.hidden && c.screen === 'report'; }) : got[0]);
+    return (asked ? SA.db.setPref('inAppCamera', asked[1] === '1') : Promise.resolve()).catch(function () {})
+      .then(function () { return SA.db.getPref('inAppCamera', true); })
+      .then(function (on) {
+        inAppCamera = SA.camera.supported() && on;
         if (!state.draft) return;
         showInApp();
         if (usesSlots(state.draft)) renderSlots();
@@ -4272,7 +4245,7 @@
   $('take-photo').addEventListener('click', function () {
     if (this.disabled) return;
     saveForm(true);          // the camera is where Android most often ends the app
-    openPhoneCamera();
+    $('camera-input').click();
   });
   $('take-inapp').addEventListener('click', function () {
     if (this.disabled) return;
@@ -5425,7 +5398,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v74';
+  var BUILD = 'v75';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 

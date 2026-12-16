@@ -223,12 +223,16 @@ SA.rulesOn = function (draft) {
 
 /** Whether this report may take its photos from the gallery too (v73, Billy 2026-12-16). Security Perkantoran and
     the Manajemen write after the work is done, so their photos already exist; they show the activity, they are no
-    proof of being at a checkpoint at an hour. Every other team: camera only from SA.RULES_FROM -- also Security's
+    proof of being at a checkpoint at an hour. Every other team but SA.GALLERY_PATROLS: camera only from SA.RULES_FROM -- also Security's
     Giat / MWT / Visit, though it shares the Manajemen's form. */
 SA.galleryOn = function (draft) {
   var team = (draft && draft.team) || '';
-  return team === 'office' || team === 'mgmt' || !SA.rulesOn(draft);
+  return team === 'office' || team === 'mgmt' || !SA.rulesOn(draft) ||
+    (team === 'patrol' && SA.GALLERY_PATROLS.indexOf(draft.patrolId) !== -1);
 };
+/** Patrols that may use the gallery too, on all their reports: Patrol 8 for its logistical problem (v75, Billy
+    2026-12-16). Take it off the list when that is solved. */
+SA.GALLERY_PATROLS = ['PATROL 8'];
 
 /** A reason someone would read (Billy, 2026-12-12): not empty, "-", "." or "ok" -- at least three letters
     or digits. The office tool's real_reason() reads it the same way. */

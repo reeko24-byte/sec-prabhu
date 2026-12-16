@@ -3,7 +3,7 @@
  * The normal camera button hands over to the phone's own camera app. On a phone short of memory Android ends Chrome
  * while that app is open ("Tidak dapat menyelesaikan operasi sebelumnya karena sisa memori sedikit") and the picture
  * is lost -- and since photos are required, such a phone could send nothing. Here Chrome stays on the screen, so it is
- * the last thing Android ends. Offered only where that has happened (app.js, inAppCamera).
+ * the last thing Android ends. Beside the normal button on every phone since v75 (app.js, inAppCamera).
  *
  * The picture is one frame of the live view, at the size photo.js stores anyway (1600 px): no full-size photo is ever
  * held in memory. It can only be taken now, so it is a camera photo like any other.
@@ -21,6 +21,39 @@
   var shot = null;          // { canvas, at } while the picture is being judged
   var torch = false;
   var ownBack = false;      // the history step back is ours, not the person's
+
+  /* Which way up the phone is held (v75). The app is locked upright, so the live view of a phone held sideways is a
+     picture lying on its side; the phone's camera app turns such a photo itself. Gravity says where up is: 0 = upright,
+     90 = turned to the left (its right edge up), 270 = to the right, 180 = upside down. */
+  var held = 0;
+
+  function feel(event) {
+    var g = event.accelerationIncludingGravity;
+    if (!g || g.x == null || g.y == null) return;
+    var sign = /iPhone|iPad|iPod/.test(navigator.userAgent) ? -1 : 1;      // iOS counts the other way
+    var x = g.x * sign, y = g.y * sign;
+    // Pointed at the ground there is no up; on the diagonal it is not clear: the last one stays
+    if (Math.hypot(x, y) < 4 || Math.max(Math.abs(x), Math.abs(y)) < 1.3 * Math.min(Math.abs(x), Math.abs(y))) return;
+    held = Math.abs(x) > Math.abs(y) ? (x > 0 ? 90 : 270) : (y > 0 ? 0 : 180);
+    $('cam-hold').textContent = turnNeeded() % 180 ? 'Foto mendatar' : 'Foto tegak';
+  }
+
+  /** Degrees to the left that put the picture upright; a screen that turned along has done part of it. */
+  function turnNeeded() {
+    var screenTurn = (window.screen && screen.orientation && screen.orientation.angle) || 0;
+    return (held - screenTurn + 360) % 360;
+  }
+
+  /** Draws `source` (w x h) into the picture's canvas, turned to the left. */
+  function paint(source, w, h, left) {
+    var canvas = $('cam-shot');
+    canvas.width = left % 180 ? h : w;
+    canvas.height = left % 180 ? w : h;
+    var context = canvas.getContext('2d');
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(-left * Math.PI / 180);
+    context.drawImage(source, -w / 2, -h / 2, w, h);
+  }
 
   function supported() {
     return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -86,15 +119,24 @@
     var video = $('cam-video');
     if (!stream || !video.videoWidth || $('cam-shoot').disabled) return;
     var scale = Math.min(1, MAX / Math.max(video.videoWidth, video.videoHeight));
-    var canvas = $('cam-shot');
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    paint(video, Math.round(video.videoWidth * scale), Math.round(video.videoHeight * scale), turnNeeded());
     shot = { at: Date.now() };
     stop();                       // nothing held while the picture is judged
     face('review');
     $('cam-use').disabled = false;
     $('cam-use').focus();
+  }
+
+  /** By hand, a quarter to the right: a phone without the sensor, or pointed at the ground. */
+  function turnByHand() {
+    if (!shot || $('cam-use').disabled) return;
+    var was = $('cam-shot');
+    var copy = document.createElement('canvas');
+    copy.width = was.width;
+    copy.height = was.height;
+    copy.getContext('2d').drawImage(was, 0, 0);
+    paint(copy, copy.width, copy.height, 270);
+    copy.width = copy.height = 0;
   }
 
   function use() {
@@ -113,6 +155,7 @@
     shot = null;
     stop();
     $('cam-shot').width = $('cam-shot').height = 0;
+    window.removeEventListener('devicemotion', feel);
     $('cam').classList.add('hidden');
     document.documentElement.classList.remove('cam-open');
     if (!byBack && history.state && history.state.camera) { ownBack = true; history.back(); }
@@ -125,6 +168,7 @@
     $('cam-again').addEventListener('click', function () { shot = null; start(); });
     $('cam-retry').addEventListener('click', start);
     $('cam-use').addEventListener('click', use);
+    $('cam-turn').addEventListener('click', turnByHand);
     $('cam-torch').addEventListener('click', function () {
       var track = stream && stream.getVideoTracks()[0];
       if (!track) return;
@@ -156,6 +200,11 @@
       if (!wired) { wire(); wired = true; }
       $('cam-name').textContent = name || 'Ambil foto';
       shot = null;
+      held = (window.screen && screen.orientation && screen.orientation.angle) || 0;
+      $('cam-hold').textContent = '';
+      window.addEventListener('devicemotion', feel);
+      // iPhone asks first, and only from a tap: this is one
+      if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().catch(function () {});
       $('cam').classList.remove('hidden');
       document.documentElement.classList.add('cam-open');
       history.pushState({ camera: true }, '');

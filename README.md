@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v74`)
-- `BUILD` in `js/app.js` (now `v74`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v75`)
+- `BUILD` in `js/app.js` (now `v75`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v74 · cache v74`; if the two differ, the new version downloaded but the app
+`kode v75 · cache v75`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1311,3 +1311,16 @@ such a phone cannot send.
 - The crash note in localStorage reaches the disk seconds late, so it cannot be the only sign (found by scenario 28).
 
 **Upload v74**: index.html, styles.css, sw.js, js/app.js and the NEW js/camera.js on top of v73. Stress scenarios 28, 29.
+
+## v75 (2026-12-16) — the in-app camera on every phone
+
+Billy: "activate kamera di aplikasi by default". The button stands beside the normal camera on every phone that has one; the
+detection of v74 (`kameraKeluar`) is gone. `?kamera=0` hides it on a phone, `?kamera=1` shows it again.
+
+A photo taken with the phone held sideways came out lying on its side in v74 (Patrol 7, 16 Dec 11:46): the app is locked
+upright. The in-app camera now reads gravity (devicemotion) and turns the picture; "Putar" turns it by hand.
+
+Patrol 8 may use the gallery on all its reports (`SA.GALLERY_PATROLS` in js/options.js; logistical problem). Its gallery
+photos carry "Dari galeri" and their own time or none, as in v73. The other patrols stay camera only.
+
+**Upload v75**: index.html, sw.js, styles.css, js/app.js, js/camera.js, js/options.js on top of v74.
