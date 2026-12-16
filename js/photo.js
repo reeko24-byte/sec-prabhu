@@ -332,6 +332,7 @@
      *   sealPrefix "SEC" -> SEC-VERIFY
      *   badge      path of the badge artwork, or null
      *   fallback   words to set in type when there is no badge
+     *   keepClean  also return `clean`: the same picture with nothing on it, to be stamped again (v76)
      * }
      */
     process: function (file, stamp) {
@@ -347,12 +348,13 @@
           return line && String(line).trim();
         });
 
-        burnBadge(canvas, badge, stamp.fallback);
-        burnBand(canvas, lines, stamp.timestamp || '', stamp.seal, stamp.sealPrefix);
-
-        return Promise.all([compress(canvas, MAX_FILE_BYTES), toBlob(thumbCanvas, 0.6)])
-          .then(function (results) {
+        return (stamp.keepClean ? toBlob(canvas, 0.9) : Promise.resolve(null)).then(function (clean) {
+          burnBadge(canvas, badge, stamp.fallback);
+          burnBand(canvas, lines, stamp.timestamp || '', stamp.seal, stamp.sealPrefix);
+          return Promise.all([compress(canvas, MAX_FILE_BYTES), toBlob(thumbCanvas, 0.6), clean]);
+        }).then(function (results) {
             var made = { blob: results[0], thumb: results[1], width: canvas.width, height: canvas.height };
+            if (results[2]) made.clean = results[2];
             // Give the pictures' memory back now, not whenever the browser gets to it: phones are short of it
             canvas.width = canvas.height = thumbCanvas.width = thumbCanvas.height = 0;
             return made;

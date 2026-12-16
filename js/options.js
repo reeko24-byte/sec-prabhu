@@ -142,7 +142,7 @@ SA.SECURITY = {
   FINAL_SITUATION: 'Situasi akhir kondusif, aman terkendali.',
 
   /* Access Control (goods only, any post). The three photos are REQUIRED and
-     each has a fixed subject, in this order (Billy, 2026-10-01). */
+     each has a fixed subject, in this order (Billy, 2026-10-01). Since v76 only the plate (or carrier) is required. */
   accessDirections: ['Barang keluar', 'Barang masuk'],
   accessPhotos: ['Cargo Manifest', 'Plat Nomor Kendaraan', 'Barang'],
   /* Screening (v65, North meeting 11 Dec 2026): the inspection mirror under the vehicle, on every access control. */
@@ -159,6 +159,14 @@ SA.SECURITY = {
   accessCarriers: ['Kendaraan', 'Dijinjing'],
   CARRIED_BY_HAND: 'Dijinjing',
   CARRIER_PHOTO: 'Pembawa Barang',                      // takes the plate's slot when there is no vehicle
+  PLATE_OR_CARRIER: 'Plat Nomor / Pembawa Barang',      // that slot until "Dibawa dengan" is answered (v76)
+  /* Slots a report cannot do without; the others are optional (v76, the Security Officers' request, 2026-12-16). */
+  accessPhotosNeeded: [1],
+  /* v77 (Billy, 2026-12-16): several photos of one item, and a convoy in one form (each car is a report of its own). */
+  PHOTOS_PER_ITEM: 5,
+  PHOTOS_PER_REPORT: 30,
+  CONVOY_MAX: 10,
+  vehiclePhotosNeeded: [0],
   accessPhotosExcel: ['Cargo Manifest', 'Plat Nomor / Pembawa', 'Barang'],
   goodsUnits: ['unit', 'buah', 'batang', 'set', 'roll', 'drum', 'dus', 'karung', 'liter', 'kg', 'ton', 'm³'],
   vehicleTypes: ['Mobil', 'Truk', 'Bus', 'Motor', 'Alat berat', 'Lainnya'],
@@ -166,8 +174,12 @@ SA.SECURITY = {
   MIRROR_FOUND: 'Ada temuan',
   MIRROR_NOT_DONE: 'Tidak dilakukan',
   MIRROR_REASONS: ['Sepeda motor', 'Alat mirror tidak ada / rusak', 'Kendaraan darurat', 'Lainnya'],
-  vehiclePhotos: ['Plat Nomor Kendaraan', 'Kolong Kendaraan (mirror)'],
-  vehiclePhotosShort: ['Plat', 'Mirror'],
+  /* The mirror keeps the second place it has had since v68, so old reports still line up; the third came in v76 and is
+     shown before it (vehiclePhotosOrder). */
+  vehiclePhotos: ['Plat Nomor Kendaraan', 'Pengecekan Kolong (Mirror)', 'Pengecekan Kendaraan'],
+  vehiclePhotosShort: ['Plat', 'Mirror', 'Pengecekan'],
+  vehiclePhotosOrder: [0, 2, 1],
+  MIRROR_PHOTO_OLD: 'Kolong Kendaraan (mirror)',        // the mirror's photo until v75
   /* The closing line of Access Control and of Body Check. */
   CLEAR_SITUATION: 'Situasi aman, nihil temuan.',
 

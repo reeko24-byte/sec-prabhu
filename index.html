@@ -40,6 +40,7 @@
     <symbol id="i-clipboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 14l2 2 4-4"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
     <symbol id="i-phone-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><circle cx="12" cy="11" r="3.2"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 0 1 15.5-5.2L21 8.5"/><path d="M21 3.5v5h-5"/><path d="M21 13a9 9 0 0 1-15.5 5.2L3 15.5"/><path d="M3 20.5v-5h5"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
@@ -208,7 +209,7 @@
       </button>
       <button id="go-access" class="action plain">
         <svg width="28" height="28" aria-hidden="true"><use href="#i-box"/></svg>
-        <span><b>Access Control Barang</b><small>Cargo manifest, pembawa dan foto barang</small>
+        <span><b>Access Control Barang</b><small>Plat atau pembawa, barang dan manifest</small>
           <em id="gate-access" class="tally"></em></span>
         <svg class="go" width="20" height="20" aria-hidden="true"><use href="#i-chevron"/></svg>
       </button>
@@ -644,6 +645,11 @@
     <!-- Access Control Barang. Pukul is the ACTUAL time. v68: what the goods are, the manifest number and who
          carries them; the mirror moved to Access Control Kendaraan. -->
     <div id="r-access" class="hidden">
+      <div id="r-a-cars" class="cars hidden"></div>
+      <p class="eyebrow">Foto</p>
+      <p class="hint photo-first">Boleh foto dulu, isi datanya setelah itu. Tulisan di foto dilengkapi saat disimpan.</p>
+      <div id="r-slots" class="slots"></div>
+      <button id="r-a-add-car" class="add-link car-add" type="button">+ Tambah kendaraan (konvoi)</button>
       <p class="eyebrow">Arah barang</p>
       <div id="r-direction" class="chips flow"></div>
       <label class="field">
@@ -655,13 +661,13 @@
         <label class="field"><span>Menuju</span><input id="r-to" type="text" autocomplete="off" placeholder="mis. Segmen 9…"></label>
       </div>
       <div class="field">
-        <span>Barang — nama, jumlah, satuan</span>
+        <span>Barang — nama, jumlah, satuan (opsional)</span>
         <div id="r-a-items" class="item-list"></div>
         <datalist id="r-a-units"></datalist>
         <button id="r-a-add-item" class="add-link" type="button">+ Tambah barang</button>
       </div>
       <label class="field">
-        <span>No. Cargo Manifest / surat jalan</span>
+        <span>No. Cargo Manifest / surat jalan (opsional)</span>
         <input id="r-a-manifest" type="text" autocomplete="off" autocapitalize="characters">
       </label>
       <p class="eyebrow">Dibawa dengan</p>
@@ -678,8 +684,6 @@
         <span>ACC oleh</span>
         <input id="r-acc" type="text" autocomplete="off" placeholder="mis. Pak Haris…">
       </label>
-      <p class="eyebrow">Foto — wajib ketiganya</p>
-      <div id="r-slots" class="slots"></div>
     </div>
 
     <!-- Screening Personil (v68; was Body Check): who, which way, with a metal detector or by hand. -->
@@ -733,6 +737,11 @@
 
     <!-- Access Control Kendaraan (v68): the plate, and the inspection mirror under the vehicle. -->
     <div id="r-vehicle" class="hidden">
+      <div id="r-v-cars" class="cars hidden"></div>
+      <p class="eyebrow">Foto</p>
+      <p class="hint photo-first">Boleh foto dulu, isi datanya setelah itu. Tulisan di foto dilengkapi saat disimpan.</p>
+      <div id="r-v-slots" class="slots"></div>
+      <button id="r-v-add-car" class="add-link car-add" type="button">+ Tambah kendaraan (konvoi)</button>
       <p class="eyebrow">Arah kendaraan</p>
       <div id="r-v-flow" class="chips flow"></div>
       <label class="field">
@@ -781,8 +790,6 @@
         <span>Keterangan temuan</span>
         <textarea id="r-v-finding" rows="3" placeholder="Apa yang ditemukan, di bagian mana…"></textarea>
       </label>
-      <p class="eyebrow">Foto — wajib semua</p>
-      <div id="r-v-slots" class="slots"></div>
     </div>
 
     <!-- Patrol: Sosialisasi to the people along the line (v68). -->
@@ -1193,6 +1200,7 @@
     <button id="take-inapp" class="secondary hidden"><svg width="20" height="20" aria-hidden="true"><use href="#i-phone-camera"/></svg>Kamera di aplikasi</button>
     <p id="inapp-hint" class="hint hidden"></p>
     <p id="photo-blocker" class="hint"></p>
+    <p id="photo-first-hint" class="hint photo-first hidden">Boleh foto dulu, isi datanya setelah itu. Tulisan di foto dilengkapi saat disimpan.</p>
     </div>
     <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
     <input id="gallery-input" type="file" accept="image/*" multiple hidden>
@@ -1223,7 +1231,7 @@
     <p id="send-tags" class="warn hidden">Sebelum kirim, di kolom caption WhatsApp: hapus teks
       <b>@SPO ORA</b> lalu ketik <b>@</b> dan pilih SPO ORA; di bawah <b>Cc :</b> ketik <b>@</b>
       dan pilih orang yang perlu ditandai.</p>
-    <button id="send-share" class="primary"><svg width="20" height="20" aria-hidden="true"><use href="#i-send"/></svg>Kirim ke WhatsApp</button>
+    <button id="send-share" class="primary"><svg width="20" height="20" aria-hidden="true"><use href="#i-send"/></svg><span id="send-share-text">Kirim ke WhatsApp</span></button>
     <button id="send-copy" class="secondary">Salin caption</button>
     <p id="send-note" class="hint"></p>
     <!-- When WhatsApp refuses the photos-and-caption share ("pesan kosong"), the
@@ -1327,6 +1335,7 @@
   </div>
   <div id="cam-live" class="cam-bar">
     <button id="cam-shoot" type="button" class="cam-shoot" aria-label="Ambil foto"></button>
+    <button id="cam-flip" type="button" class="cam-flip"><svg width="26" height="26" aria-hidden="true"><use href="#i-flip"/></svg><span id="cam-flip-text">Selfie</span></button>
     <small id="cam-hold"></small>
   </div>
   <div id="cam-review" class="cam-bar cam-two hidden">

@@ -20,6 +20,7 @@
   var turn = 0;             // a camera that answers after it was closed belongs to an older turn
   var shot = null;          // { canvas, at } while the picture is being judged
   var torch = false;
+  var selfie = false;       // the front camera (v76); every opening starts with the back one
   var ownBack = false;      // the history step back is ours, not the person's
 
   /* Which way up the phone is held (v75). The app is locked upright, so the live view of a phone held sideways is a
@@ -41,7 +42,26 @@
   /** Degrees to the left that put the picture upright; a screen that turned along has done part of it. */
   function turnNeeded() {
     var screenTurn = (window.screen && screen.orientation && screen.orientation.angle) || 0;
-    return (held - screenTurn + 360) % 360;
+    var left = (held - screenTurn + 360) % 360;
+    // The front camera looks the other way: what is up at the phone's right edge is at the left of its picture
+    return selfie ? (360 - left) % 360 : left;
+  }
+
+  /** The button names the camera it switches to. The live view of a selfie is a mirror, the way people expect it; the
+      picture itself is not, or every word in it would be back to front. */
+  function showSide() {
+    $('cam-flip-text').textContent = selfie ? 'Kamera belakang' : 'Selfie';
+    $('cam-video').classList.toggle('mirror', selfie);
+  }
+
+  /** Only where there are two cameras to switch between (known once the camera has been allowed). */
+  function checkFlip(mine) {
+    if (!navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function (all) {
+      if (mine !== turn) return;
+      var n = all.filter(function (d) { return d.kind === 'videoinput'; }).length;
+      $('cam-flip').classList.toggle('hidden', n === 1 && !selfie);
+    }).catch(function () {});
   }
 
   /** Draws `source` (w x h) into the picture's canvas, turned to the left. */
@@ -91,8 +111,9 @@
     face('live');
     $('cam-shoot').disabled = true;
     $('cam-torch').classList.add('hidden');
+    showSide();
     navigator.mediaDevices.getUserMedia({ audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } })
+      video: { facingMode: { ideal: selfie ? 'user' : 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } })
       .then(function (got) {
         if (mine !== turn) { got.getTracks().forEach(function (t) { t.stop(); }); return null; }
         stream = got;
@@ -102,6 +123,10 @@
         var can = track.getCapabilities ? track.getCapabilities() : {};
         $('cam-torch').classList.toggle('hidden', !can.torch);
         $('cam-torch').setAttribute('aria-pressed', 'false');
+        // Asked for the front camera, given the back one: this phone has no other, so not a mirror either
+        var given = track.getSettings ? track.getSettings().facingMode : '';
+        if (selfie && given === 'environment') { selfie = false; showSide(); }
+        checkFlip(mine);
         var video = $('cam-video');
         video.srcObject = got;
         return video.play().then(function () { if (mine === turn) $('cam-shoot').disabled = !video.videoWidth; });
@@ -110,6 +135,7 @@
 
   function fail(error) {
     stop();
+    selfie = false;               // "Coba lagi" tries the back camera: a front one that fails must not be a dead end
     $('cam-why').textContent = reason(error);
     face('error');
     $('cam-retry').focus();
@@ -169,6 +195,7 @@
     $('cam-retry').addEventListener('click', start);
     $('cam-use').addEventListener('click', use);
     $('cam-turn').addEventListener('click', turnByHand);
+    $('cam-flip').addEventListener('click', function () { selfie = !selfie; start(); });
     $('cam-torch').addEventListener('click', function () {
       var track = stream && stream.getVideoTracks()[0];
       if (!track) return;
@@ -200,6 +227,8 @@
       if (!wired) { wire(); wired = true; }
       $('cam-name').textContent = name || 'Ambil foto';
       shot = null;
+      selfie = false;
+      $('cam-flip').classList.remove('hidden');
       held = (window.screen && screen.orientation && screen.orientation.angle) || 0;
       $('cam-hold').textContent = '';
       window.addEventListener('devicemotion', feel);

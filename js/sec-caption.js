@@ -188,18 +188,21 @@
     goods: function (record) {
       var direction = trim(record.direction).toLowerCase() || 'barang -';
       var byHand = record.carriedBy === S.CARRIED_BY_HAND;
+      // The manifest is optional since v76: only said when there is one, by number or by photo
+      var photo = function (slot) { return (record.photos || []).some(function (p) { return p.slot === slot; }); };
+      var manifest = trim(record.manifestNo) || photo(0);
       var items = (record.items || []).map(function (i, n) { return (n + 1) + '. ' + SA.secRecords.itemText(i); });
       return accessFrame(record, 'LAPORAN ACCESS CONTROL BARANG', [
         'Pukul ' + (record.accessTime || '-') + ' WIB, petugas melakukan access control ' + direction + ' dari ' +
           (trim(record.from) || '-') + ' menuju ' + (trim(record.to) || '-') + '.',
         '', 'BARANG :'
-      ].concat(items.length ? items : ['-']).concat(['']).concat(facts([
+      ].concat(items.length ? items : [photo(2) ? '(lihat foto)' : '-']).concat(['']).concat(facts([
         ['No. manifest', record.manifestNo],
         ['Pembawa', record.carrier],
         ['Dibawa dengan', byHand ? 'Dijinjing (tanpa kendaraan)' : 'Kendaraan ' + trim(record.plate)],
         ['ACC oleh', record.approvedBy],
         ['Mirror', record.mirror]        // only a form begun on v65-v67 has one here
-      ])).concat(['', 'Barang sesuai Cargo Manifest. ' + S.CLEAR_SITUATION]));
+      ])).concat(['', (manifest ? 'Barang sesuai Cargo Manifest. ' : '') + S.CLEAR_SITUATION]));
     },
 
     /** v68: people in or out, with a metal detector or by hand. */
@@ -231,12 +234,58 @@
           ['Plat nomor', record.plate], ['Jenis', record.vehicleType], ['Pengemudi', record.driver],
           ['Penumpang', (Number(record.passengers) || 0) + ' orang'],
           ['Perusahaan', record.company], ['Keperluan', record.purpose],
-          ['Mirror (kolong)', (record.mirror || '-') + (notDone ? ' — ' + SA.secRecords.mirrorReason(record) : '')]
+          ['Mirror (kolong)', SA.secRecords.mirrorText(record)]
         ])).concat([''])
         .concat(found ? findingLines(record, record.vehicleFinding)
           // "nihil temuan" only when someone looked
           : [notDone ? 'Situasi aman dan terkendali.' : S.CLEAR_SITUATION]);
       return accessFrame(record, 'LAPORAN ACCESS CONTROL KENDARAAN', body);
+    },
+
+    /**
+     * v77: a convoy, one message for all its cars (`list`: a report per car). One line per car, each thing in it with
+     * its label, so it stays short enough to read in the group -- and the office tool can read it back.
+     */
+    convoy: function (list) {
+      var first = list[0];
+      var goods = first.kind === 'access';
+      function same(key) { return list.every(function (r) { return trim(r[key]) === trim(first[key]); }); }
+      function photo(r, slot) { return (r.photos || []).some(function (p) { return p.slot === slot; }); }
+      var cars = [];
+      list.forEach(function (r, i) {
+        var said = goods
+          ? [r.carriedBy === S.CARRIED_BY_HAND ? 'Dijinjing' : r.plate || '-', ['Pembawa', r.carrier], ['Manifest', r.manifestNo]]
+          : [r.plate || '-', r.vehicleType || '-', ['Pengemudi', r.driver], ['Penumpang', Number(r.passengers) || ''],
+            ['Perusahaan', same('company') ? '' : r.company], ['Keperluan', same('purpose') ? '' : r.purpose],
+            ['Mirror', SA.secRecords.mirrorText(r)]];
+        cars.push((i + 1) + '. ' + said.map(function (x) {
+          return !Array.isArray(x) ? trim(x) : trim(x[1]) ? x[0] + ': ' + trim(x[1]) : '';
+        }).filter(Boolean).join(' · '));
+        if (goods) {
+          var items = (r.items || []).filter(function (item) { return trim(item.name); }).map(SA.secRecords.itemText);
+          if (!items.length && photo(r, 2)) items = ['(lihat foto)'];
+          items.forEach(function (text) { cars.push('- ' + text); });
+        } else if (r.mirror === S.MIRROR_FOUND) {
+          cars = cars.concat(findingLines(r, r.vehicleFinding));
+        }
+      });
+      var head = 'Pukul ' + ((goods ? first.accessTime : first.vehicleTime) || '-') + ' WIB, petugas melakukan access control ';
+      if (goods) {
+        var manifest = list.some(function (r) { return trim(r.manifestNo) || photo(r, 0); });
+        return accessFrame(first, 'LAPORAN ACCESS CONTROL BARANG', [
+          head + (trim(first.direction).toLowerCase() || 'barang -') + ' dari ' + (trim(first.from) || '-') + ' menuju ' +
+            (trim(first.to) || '-') + '.', '', 'KONVOI ' + list.length + ' KENDARAAN :'
+        ].concat(cars).concat(['']).concat(facts([['ACC oleh', first.approvedBy]]))
+          .concat(['', (manifest ? 'Barang sesuai Cargo Manifest. ' : '') + S.CLEAR_SITUATION]));
+      }
+      var found = list.some(function (r) { return r.mirror === S.MIRROR_FOUND; });
+      var unseen = list.some(function (r) { return r.mirror === S.MIRROR_NOT_DONE; });
+      var about = facts([['Perusahaan', same('company') ? first.company : ''], ['Keperluan', same('purpose') ? first.purpose : '']]);
+      return accessFrame(first, 'LAPORAN ACCESS CONTROL KENDARAAN', [
+        head + 'kendaraan ' + (first.direction === 'Keluar' ? 'keluar dari ' : 'masuk ke ') + first.post + '.', '',
+        'KONVOI ' + list.length + ' KENDARAAN :'
+      ].concat(cars).concat(about.length ? [''].concat(about) : [])
+        .concat(found ? [] : ['', unseen ? 'Situasi aman dan terkendali.' : S.CLEAR_SITUATION]));
     },
 
     /** v68: an MWT, a visit or another event at the post. */

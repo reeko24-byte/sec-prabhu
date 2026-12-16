@@ -500,7 +500,7 @@ input:focus, select:focus, textarea:focus {
 
 /* Laporan shift sits under the pair, full width but the same weight. */
 
-/* Access control: three named photo slots, all required. */
+/* Access control and the WT KP report: named photo slots. */
 .slots { display: grid; gap: 8px; margin-bottom: 8px; }
 .slot {
   display: flex;
@@ -541,6 +541,25 @@ input:focus, select:focus, textarea:focus {
   color: var(--link);
 }
 .slot .s-actions button:disabled { color: var(--ink-3); opacity: .6; }
+/* Access control: an item can have several photos (v77). */
+.slot.many { flex-wrap: wrap; }
+.slot.many .strip { flex: 1 1 100%; margin: 0; }
+.slot.many .shot { width: 92px; height: 92px; }
+.slot.many .shot-remove { width: 44px; height: 44px; padding: 0 0 12px 12px; font-size: 24px;
+  background: linear-gradient(225deg, rgba(0, 0, 0, .72) 45%, transparent 46%); border-radius: 0; }
+/* A convoy: one tab per car, with its plate and what it still needs. */
+.cars { margin-bottom: 18px; padding: 12px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); }
+.cars .chips { flex-wrap: wrap; }
+.cars .chip { flex: 1 1 calc(50% - 4px); min-width: 0; display: grid; gap: 2px; text-align: left; }
+.cars .chip b { font-family: var(--display); font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.cars .chip small { font-size: 12.5px; color: var(--ink-2); }
+.cars .chip[aria-pressed="true"] small { color: inherit; }
+.car-now { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.car-now span { font-size: 13.5px; line-height: 1.4; color: var(--ink-2); }
+.car-now button { flex: 0 0 auto; min-height: 44px; padding: 0 4px; color: var(--red); font-size: 15px; font-weight: 600; }
+.car-add { margin: 0 0 14px; }
+.car-add:disabled { color: var(--ink-3); }
 
 /* Walkthrough: thirteen team numbers in a tight grid, routes one per line. */
 .chips.teams13 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
@@ -1115,4 +1134,11 @@ input:focus, select:focus, textarea:focus {
 .cam-shoot { width: 72px; height: 72px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px #000, 0 0 0 7px #fff; }
 .cam-shoot:active:not(:disabled) { transform: scale(.94); }
 .cam-shoot:disabled { opacity: .35; }
+/* The shutter in the middle, the other camera at its right, within the thumb's reach */
+#cam-live { position: relative; }
+.cam-flip { position: absolute; right: 12px; top: 18px; width: 96px; min-height: 60px; display: grid; justify-items: center; gap: 3px;
+  color: #fff; font-size: 13px; font-weight: 600; line-height: 1.2; text-align: center; border-radius: var(--radius-sm); }
+.cam-flip.hidden { display: none; }
+.cam-flip:active { background: rgba(255, 255, 255, .16); }
+.cam-view video.mirror { transform: scaleX(-1); }
 .cam button:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }

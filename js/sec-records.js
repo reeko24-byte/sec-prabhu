@@ -16,6 +16,7 @@
  *             v68 (a record with `items`): items [{name, qty, unit}], manifestNo, carrier, carriedBy, plate
  *   vehicle (v68): direction, vehicleTime, plate, vehicleType, driver, passengers, company, purpose,
  *             mirror (S.vehicleMirror), mirrorReason, mirrorNote, vehicleFinding
+ *   convoy (v77, on access and vehicle): { id, no, of } -- one form, several cars, a record per car
  *   event (v68): eventType, timeMode/Start/End, what, why, groups, steps, closing -- as the Manajemen's
  *   close:    closeTime, followUp, ref {..}      closing an Open finding
  *   zone      'North Area' | 'South Area', from the post
@@ -80,6 +81,16 @@
         : record.mirrorReason + (note ? ' — ' + note : '');
     },
 
+    /** "konvoi 2/3": which car of a convoy (v77) this report is; '' for one on its own. */
+    convoyText: function (record) {
+      return record.convoy ? 'konvoi ' + record.convoy.no + '/' + record.convoy.of : '';
+    },
+
+    /** "Aman", "Tidak dilakukan — Sepeda motor" */
+    mirrorText: function (record) {
+      return (record.mirror || '-') + (record.mirror === S.MIRROR_NOT_DONE ? ' — ' + SA.secRecords.mirrorReason(record) : '');
+    },
+
     /** "LAPORAN MWT", "LAPORAN VISIT", "LAPORAN GIAT" */
     eventTitle: function (record) {
       return 'LAPORAN ' + (record.eventType === 'Giat lain' || !record.eventType ? 'GIAT' : record.eventType.toUpperCase());
@@ -94,12 +105,18 @@
     label: function (record) {
       if (record.kind === 'check') return 'Pengecekan ' + SA.hourText(record.hour) + ' WIB' + (record.missed ? ' (tidak dilakukan)' : '');
       if (record.kind === 'incident') return 'Kejadian · ' + SA.secCaption.incidentName(record);
-      if (record.kind === 'access') return (record.items ? record.direction : 'Access Control') + ' ' + (record.accessTime || '');
+      if (record.kind === 'access') {
+        return (record.items ? record.direction : 'Access Control') + ' ' + (record.accessTime || '') +
+          (record.convoy ? ' · ' + (record.plate || '-') + ' (' + SA.secRecords.convoyText(record) + ')' : '');
+      }
       if (record.kind === 'body' && screening(record)) {
         return 'Screening ' + record.direction + ' ' + (record.bodyTime || '') + ' · ' + record.category + ' ' + people(record) + ' orang';
       }
       if (record.kind === 'body') return 'Body Check ' + (record.bodyTime || '');
-      if (record.kind === 'vehicle') return 'Kendaraan ' + record.direction + ' ' + (record.vehicleTime || '') + ' · ' + (record.plate || '-');
+      if (record.kind === 'vehicle') {
+        return 'Kendaraan ' + record.direction + ' ' + (record.vehicleTime || '') + ' · ' + (record.plate || '-') +
+          (record.convoy ? ' (' + SA.secRecords.convoyText(record) + ')' : '');
+      }
       if (record.kind === 'event') return (record.eventType || 'Giat') + ' · ' + (lines(record.what)[0] || '-');
       if (record.kind === 'close') return 'Tutup Temuan · ' + ((record.ref || {}).label || '');
       return 'Laporan Shift ' + record.shift;
@@ -123,7 +140,9 @@
       } else if (report.kind === 'access') {
         first = KIND_TITLE.access + (report.items ? ' BARANG' : '') + ' · Pukul ' + (report.accessTime || '') + ' WIB';
         return [first, place, crewLine(report),
-          (report.direction || '') + ': ' + (report.from || report.post) + ' → ' + (report.to || '')];
+          (report.direction || '') + ': ' + (report.from || report.post) + ' → ' + (report.to || '')]
+          // In a convoy: whose goods these are
+          .concat((report.cars || []).length > 1 ? ['Kendaraan: ' + (trim(report.plate) || '-')] : []);
       } else if (report.kind === 'close') {
         return [KIND_TITLE.close + ' · Pukul ' + (report.closeTime || '') + ' WIB', place, crewLine(report),
           'Menutup: ' + ((report.ref || {}).label || '')];
@@ -255,6 +274,7 @@
           col('Pembawa', 20, 'text', 'carrier'),
           col('Dibawa Dengan', 14, 'center', 'carriedBy'),
           col('Plat Nomor', 15, 'center', 'plate'),
+          col('Konvoi', 12, 'center', SA.secRecords.convoyText),      // v77: "konvoi 2/3"
           col('Petugas', 34, 'text', function (r) { return (r.officers || []).join(', '); }),
           col('BKO TNI', 18, 'text', 'bko'),
           col('Pelapor', 20, 'text', 'reporter'),
@@ -300,6 +320,7 @@
           col('Penumpang', 11, 'number', function (r) { return Number(r.passengers) || 0; }),
           col('Perusahaan', 24, 'text', 'company'),
           col('Keperluan', 28, 'text', 'purpose'),
+          col('Konvoi', 12, 'center', SA.secRecords.convoyText),
           col('Mirror', 16, 'center', 'mirror'),
           col('Alasan Tanpa Mirror', 26, 'text', function (r) {
             return r.mirror === S.MIRROR_NOT_DONE ? SA.secRecords.mirrorReason(r) : '';

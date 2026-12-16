@@ -39,11 +39,26 @@
       options = options || {};
       var photoNames = options.photoNames;
       var shortNames = options.shortNames;
-      var slots = photoNames ? photoNames.length : records.reduce(function (most, r) {
+      /* The named columns as they always were; a second or third photo of one item (v77) has its column after them:
+         "Foto Plat Nomor Kendaraan 2". Only as many as the fullest report needs. */
+      var named = (photoNames || []).map(function (name, slot) { return { slot: slot, n: 0 }; });
+      (photoNames || []).forEach(function (name, slot) {
+        var most = records.reduce(function (m, r) {
+          return Math.max(m, (r.photos || []).filter(function (f) { return f.slot === slot; }).length);
+        }, 1);
+        for (var k = 1; k < most; k++) named.push({ slot: slot, n: k });
+      });
+      var slots = photoNames ? named.length : records.reduce(function (most, r) {
         return Math.max(most, (r.photos || []).length);
       }, options.minPhotos || 1);
-      function photoName(i) { return photoNames ? photoNames[i] : String(i + 1); }
-      function shortName(i) { return shortNames ? shortNames[i] : photoName(i); }
+      // Named slots can be empty since v76: a photo goes under its own name, not under the first free one
+      function inSlot(photos, slot, n) {
+        if (photos.some(function (f) { return f.slot == null; })) return n ? undefined : photos[slot];
+        return photos.filter(function (f) { return f.slot === slot; })[n];
+      }
+      function numbered(names, i) { return names[named[i].slot] + (named[i].n ? ' ' + (named[i].n + 1) : ''); }
+      function photoName(i) { return photoNames ? numbered(photoNames, i) : String(i + 1); }
+      function shortName(i) { return shortNames ? numbered(shortNames, i) : photoName(i); }
 
       var columns = [{ header: 'No', width: 5, type: 'index' }].concat(fixed);
       var firstPhoto = columns.length;
@@ -61,7 +76,7 @@
         for (var s = 0; s < slots; s++) cells.push('');
         var pictures = [];
         for (var p = 0; p < slots; p++) {
-          var photo = (record.photos || [])[p];
+          var photo = photoNames ? inSlot(record.photos || [], named[p].slot, named[p].n) : (record.photos || [])[p];
           cells.push(photo ? photo.takenAt || '' : '');
           cells.push(photo ? photo.sealCode || '' : '');
           cells.push(photo ? photo.latitude : null);

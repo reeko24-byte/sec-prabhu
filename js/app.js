@@ -2732,6 +2732,11 @@
       // Access control and the WT KP report have named photo slots.
       $('r-photos-generic').classList.toggle('hidden', usesSlots(state.draft));
       $('r-wt-slots-box').classList.toggle('hidden', !usesSlots(state.draft));
+      // Security Officers photograph first and fill in after (v76): their photos stand above the form
+      var photoBox = $('r-photos-generic');
+      if (photoFirst(state.draft)) photoBox.parentNode.insertBefore(photoBox, photoBox.parentNode.firstElementChild);
+      else photoBox.parentNode.insertBefore(photoBox, $('camera-input'));
+      $('photo-first-hint').classList.toggle('hidden', !photoFirst(state.draft));
       // Beside the camera, for the reports that may use it
       var gallery = SA.galleryOn(state.draft);
       $('photo-buttons').className = gallery ? 'two-up' : 'one-up';
@@ -2781,6 +2786,7 @@
   });
 
   $('r-to-incident').addEventListener('click', function () {
+    if (state.saving) return;
     if ((state.photos.length || state.processing) &&
         !confirm('Pengecekan ini belum disimpan. Pindah ke Laporan Kejadian?')) return;
     openReport('incident');
@@ -3396,7 +3402,7 @@
      report has found something; an incident's Tindak lanjut is its Tindakan. */
 
   function renderFindingFields() {
-    $('r-followup').value = '';
+    $('r-followup').value = state.draft.followUp || '';      // the car of a convoy that is back on screen
     renderChoice($('r-status'), [
       { value: 'Open', text: 'Open — belum selesai' },
       { value: 'Close', text: 'Close — sudah selesai' }
@@ -3571,11 +3577,13 @@
   function slotNames(draft) {
     if (draft.kind === 'access') {
       return S.accessPhotos.map(function (name, i) {
-        return i === 1 && draft.carriedBy === S.CARRIED_BY_HAND ? S.CARRIER_PHOTO : name;
+        return i !== 1 ? name : !draft.carriedBy ? S.PLATE_OR_CARRIER
+          : draft.carriedBy === S.CARRIED_BY_HAND ? S.CARRIER_PHOTO : name;
       });
     }
     if (draft.kind === 'vehicle') {
-      return draft.mirror === S.MIRROR_NOT_DONE ? S.vehiclePhotos.slice(0, 1) : S.vehiclePhotos;
+      // '' = a slot this report does not have: no mirror used, no photo of it
+      return S.vehiclePhotos.map(function (name, i) { return i === 1 && draft.mirror === S.MIRROR_NOT_DONE ? '' : name; });
     }
     if (draft.skipped) return ['Foto kendala'];           // a stretch that could not be walked (v65)
     var names = ['Foto KP 1', 'Foto KP 2', 'Foto KP 3'];
@@ -3589,11 +3597,39 @@
     return names;
   }
 
-  function photoInSlot(slot) {
-    var found = null;
-    state.photos.forEach(function (photo) { if (photo.slot === slot) found = photo; });
-    return found;
+  /** The photos of one item, of the car `draft` is about (there is only one outside a convoy). */
+  function photosInSlot(slot, draft) {
+    return photosOfCar(state.photos, draft).filter(function (photo) { return photo.slot === slot; });
   }
+  /** Access control: an item takes several photos (v77). A WT slot is one picture: a new one replaces it. */
+  function manyPerSlot(draft) { return draft.kind === 'access' || draft.kind === 'vehicle'; }
+
+  /** The slots in the order they are shown and sent. */
+  function slotOrder(draft) {
+    return (draft.kind === 'vehicle' ? S.vehiclePhotosOrder : slotNames(draft).map(function (name, i) { return i; }))
+      .filter(function (i) { return slotNames(draft)[i]; });
+  }
+  /** Access control: only the plate (or carrier) has to be there (v76). A WT KP: every slot. */
+  function slotNeeded(draft, slot) {
+    var needed = { access: S.accessPhotosNeeded, vehicle: S.vehiclePhotosNeeded }[draft.kind];
+    return !needed || needed.indexOf(slot) !== -1;
+  }
+  /** Does this photo show what the slot is now called? */
+  function photoFits(photo, name) {
+    return !photo.subject || photo.subject === name ||
+      // taken before "Dibawa dengan" was answered: it takes the name of the answer
+      (photo.subject === S.PLATE_OR_CARRIER && (name === S.accessPhotos[1] || name === S.CARRIER_PHOTO)) ||
+      (photo.subject === S.MIRROR_PHOTO_OLD && name === S.vehiclePhotos[1]);
+  }
+
+  /**
+   * Security Officer reports (v76, their request of 2026-12-16): the photo first, the form after, so that nobody is
+   * held up at the gate. What is printed on the photo is then not known yet, so each photo keeps a clean copy and is
+   * stamped again when the report is saved -- with the time and place it was taken, never the time of saving.
+   */
+  function photoFirst(draft) { return draft.team === 'security'; }
+  /** What still keeps the camera shut. */
+  function blocksPhoto() { return photoFirst(state.draft) ? [] : missingForPhoto(); }
 
   /* A photo's thumbnail URL is made once and kept on the photo, so redrawing
      the slots on every keystroke does not re-create and re-decode them. */
@@ -3610,16 +3646,19 @@
   function renderSlots() {
     var box = $({ wtkp: 'r-wt-slots', vehicle: 'r-v-slots' }[state.draft.kind] || 'r-slots');
     box.innerHTML = '';
-    var blocked = missingForPhoto().length > 0;
+    var blocked = blocksPhoto().length > 0;
     var current = overlaySignature();
+    var names = slotNames(state.draft);
 
-    slotNames(state.draft).forEach(function (name, slot) {
-      var photo = photoInSlot(slot);
+    slotOrder(state.draft).forEach(function (slot, at) {
+      var name = names[slot];
+      if (manyPerSlot(state.draft)) { box.appendChild(itemRow(state.draft, name, slot, at)); return; }
+      var photo = photosInSlot(slot, state.draft).pop() || null;
       // A WT slot's asset can change under its photo when the counts change: that photo shows another asset
-      if (photo && photo.subject && photo.subject !== name) photo = null;
+      if (photo && !photoFits(photo, name)) photo = null;
       var row = document.createElement('div');
       row.className = 'slot' + (photo ? ' done' : '') +
-        (photo && photo.signature !== current ? ' stale' : '');
+        (photo && !photo.clean && photo.signature !== current ? ' stale' : '');
 
       var thumb = document.createElement('span');
       thumb.className = 'thumb';
@@ -3636,34 +3675,16 @@
       var text = document.createElement('span');
       text.className = 's-text';
       var b = document.createElement('b');
-      b.textContent = (slot + 1) + '. ' + name;
+      b.textContent = (at + 1) + '. ' + name;
       var small = document.createElement('small');
       small.textContent = photo ? '✓ ' + [photo.takenAt.slice(11, 16),
-        photo.source === 'gallery' ? 'galeri' : ''].filter(Boolean).join(' · ') : 'Belum ada foto';
+        photo.source === 'gallery' ? 'galeri' : ''].filter(Boolean).join(' · ')
+        : state.draft.kind === 'wtkp' ? 'Belum ada foto' : slotNeeded(state.draft, slot) ? 'Wajib' : 'Opsional';
       text.appendChild(b);
       text.appendChild(small);
       row.appendChild(text);
 
-      var actions = document.createElement('span');
-      actions.className = 's-actions';
-      // Camera only from SA.RULES_FROM (rekonsiliasi 10 Dec 2026), but for SA.galleryOn
-      var ways = [['camera-input', 'i-camera', 'Ambil foto ' + name]];
-      if (SA.galleryOn(state.draft)) ways.push(['gallery-input', 'i-image', 'Pilih ' + name + ' dari galeri']);
-      if (inAppCamera) ways.push(['', 'i-phone-camera', 'Ambil foto ' + name + ' dengan kamera di aplikasi']);
-      ways.forEach(function (a) {
-        var button = document.createElement('button');
-        button.type = 'button';
-        button.disabled = blocked;
-        button.setAttribute('aria-label', a[2]);
-        button.innerHTML = '<svg width="20" height="20" aria-hidden="true"><use href="#' + a[1] + '"/></svg>';
-        button.addEventListener('click', function () {
-          pendingSlot = slot;
-          saveForm(true);
-          if (a[0]) $(a[0]).click(); else shootInApp(name);
-        });
-        actions.appendChild(button);
-      });
-      row.appendChild(actions);
+      row.appendChild(slotButtons(name, slot, blocked));
       box.appendChild(row);
     });
     if (inAppCamera) {
@@ -3673,6 +3694,215 @@
       box.appendChild(hint);
     }
   }
+
+  /** The camera buttons of one slot. */
+  function slotButtons(name, slot, blocked) {
+    var actions = document.createElement('span');
+    actions.className = 's-actions';
+    // Camera only from SA.RULES_FROM (rekonsiliasi 10 Dec 2026), but for SA.galleryOn
+    var ways = [['camera-input', 'i-camera', 'Ambil foto ' + name]];
+    if (SA.galleryOn(state.draft)) ways.push(['gallery-input', 'i-image', 'Pilih ' + name + ' dari galeri']);
+    if (inAppCamera) ways.push(['', 'i-phone-camera', 'Ambil foto ' + name + ' dengan kamera di aplikasi']);
+    ways.forEach(function (a) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.disabled = blocked;
+      button.setAttribute('aria-label', a[2]);
+      button.innerHTML = '<svg width="20" height="20" aria-hidden="true"><use href="#' + a[1] + '"/></svg>';
+      button.addEventListener('click', function () {
+        pendingSlot = slot;
+        saveForm(true);
+        if (a[0]) $(a[0]).click(); else shootInApp(name);
+      });
+      actions.appendChild(button);
+    });
+    return actions;
+  }
+
+  /** One item of an access control: its name, the camera, and all its photos, each with its own ×. */
+  function itemRow(draft, name, slot, at) {
+    var photos = photosInSlot(slot, draft).filter(function (p) { return photoFits(p, name); });
+    var row = document.createElement('div');
+    row.className = 'slot many' + (photos.length ? ' done' : '');
+    if (!photos.length) {
+      var thumb = document.createElement('span');
+      thumb.className = 'thumb';
+      thumb.innerHTML = '<svg width="22" height="22" aria-hidden="true"><use href="#i-camera"/></svg>';
+      row.appendChild(thumb);
+    }
+    var text = document.createElement('span');
+    text.className = 's-text';
+    var b = document.createElement('b');
+    b.textContent = (at + 1) + '. ' + name;
+    var small = document.createElement('small');
+    var full = photos.length >= S.PHOTOS_PER_ITEM || state.photos.length >= S.PHOTOS_PER_REPORT;
+    small.textContent = photos.length ? '✓ ' + photos.length + ' foto' + (full ? ' (maksimum)' : ' · bisa ditambah')
+      : slotNeeded(draft, slot) ? 'Wajib' : 'Opsional';
+    text.appendChild(b);
+    text.appendChild(small);
+    row.appendChild(text);
+    row.appendChild(slotButtons(name, slot, full));
+    if (photos.length) {
+      var strip = document.createElement('div');
+      strip.className = 'strip';
+      photos.forEach(function (photo, i) {
+        var cell = document.createElement('div');
+        cell.className = 'shot';
+        var img = document.createElement('img');
+        img.src = thumbUrl(photo);
+        img.alt = 'Foto ' + name + ' ' + (i + 1);
+        cell.appendChild(img);
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'shot-remove';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', 'Hapus foto ' + name + ' ' + (i + 1));
+        remove.addEventListener('click', function () {
+          releasePhotoUrls([photo]);
+          state.photos = state.photos.filter(function (p) { return p !== photo; });
+          renderPhotoStrip();
+          updateReport();
+        });
+        cell.appendChild(remove);
+        strip.appendChild(cell);
+      });
+      row.appendChild(strip);
+    }
+    return row;
+  }
+
+  /* ── A convoy (v77) ─────────────────────────────────────────────────────
+     Several cars in one Access Control form: the way, the time (for goods also from, to and the ACC) are the same for
+     all, the rest is each car's own. `draft` is always the car on screen; `draft.cars` holds them all in order, the one
+     on screen as it was when it was last left. A photo says whose it is (photo.car). When saved, each car is a report
+     of its own, tied by `convoy` { id, no, of }: counts, findings and the Excel stay per car, as they were. */
+  var CONVOY = {
+    vehicle: { box: 'r-v-cars', add: 'r-v-add-car', same: 'Arah dan Pukul berlaku untuk semua kendaraan.',
+      own: ['plate', 'vehicleType', 'driver', 'passengers', 'company', 'purpose', 'mirror', 'mirrorReason', 'mirrorNote',
+        'vehicleFinding', 'followUp', 'status'],
+      copy: ['company', 'purpose'] },                  // one company on one errand, most of the time
+    access: { box: 'r-a-cars', add: 'r-a-add-car', same: 'Arah, Pukul, Dari, Menuju dan ACC berlaku untuk semua kendaraan.',
+      own: ['items', 'manifestNo', 'carriedBy', 'carrier', 'plate'], copy: [] }
+  };
+  /** What is missing once for the whole convoy, not per car. */
+  var SHARED_MISSING = ['foto masih diproses', 'arah', 'arah barang', 'Pukul', 'Dari', 'Menuju', 'ACC oleh'];
+
+  function photosOfCar(photos, draft) {
+    return photos.filter(function (p) { return (p.car || 0) === (draft.carKey || 0); });
+  }
+  function ownFields(d) {
+    var car = { carKey: d.carKey || 0 };
+    CONVOY[d.kind].own.forEach(function (k) { car[k] = d[k]; });
+    return car;
+  }
+  /** Every car as a draft of its own; outside a convoy, the draft itself. */
+  function carsOf(d) {
+    if (!d.cars || d.cars.length < 2) return [d];
+    return d.cars.map(function (c) { return c.carKey === (d.carKey || 0) ? d : Object.assign({}, d, c); });
+  }
+  function ownMissing(d) { return missingForSave(d).filter(function (m) { return SHARED_MISSING.indexOf(m) === -1; }); }
+
+  /** What keeps the report from being saved, over all its cars. */
+  function missingAll() {
+    var cars = carsOf(state.draft);
+    if (cars.length < 2) return missingForSave(state.draft);
+    var list = missingForSave(state.draft).filter(function (m) { return SHARED_MISSING.indexOf(m) !== -1; });
+    cars.forEach(function (d, i) {
+      var missing = ownMissing(d);
+      var plate = plateText(d.plate);
+      if (plate && cars.slice(0, i).some(function (other) { return plateText(other.plate) === plate; })) missing.push('plat sama');
+      if (missing.length) list.push('Kendaraan ' + (i + 1) + ' (' + missing.join(', ') + ')');
+    });
+    return list;
+  }
+
+  function renderCars() {
+    var d = state.draft, c = CONVOY[d.kind];
+    if (!c) return;
+    var cars = carsOf(d), box = $(c.box), full = cars.length >= S.CONVOY_MAX;
+    $(c.add).classList.toggle('hidden', d.carriedBy === S.CARRIED_BY_HAND && cars.length < 2);
+    $(c.add).disabled = full;
+    $(c.add).textContent = full ? 'Sudah ' + S.CONVOY_MAX + ' kendaraan (maksimum)'
+      : cars.length > 1 ? '+ Tambah kendaraan berikutnya' : '+ Tambah kendaraan (konvoi)';
+    box.classList.toggle('hidden', cars.length < 2);
+    box.innerHTML = '';
+    if (cars.length < 2) return;
+    var tabs = document.createElement('div');
+    tabs.className = 'chips';
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', 'Kendaraan dalam konvoi');
+    cars.forEach(function (car, i) {
+      var left = ownMissing(car).length;
+      var tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'chip';
+      tab.setAttribute('aria-pressed', String(car === d));
+      var b = document.createElement('b');
+      b.textContent = (i + 1) + '. ' + (String(car.plate).trim() || 'Kendaraan ' + (i + 1));
+      var small = document.createElement('small');
+      small.textContent = left ? left + ' belum diisi' : '✓ lengkap';
+      tab.appendChild(b);
+      tab.appendChild(small);
+      tab.addEventListener('click', function () { if (car !== d) showCar(car.carKey); });
+      tabs.appendChild(tab);
+    });
+    box.appendChild(tabs);
+    var row = document.createElement('div');
+    row.className = 'car-now';
+    var hint = document.createElement('span');
+    hint.textContent = c.same;
+    row.appendChild(hint);
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Hapus kendaraan ' + (cars.indexOf(d) + 1);
+    remove.addEventListener('click', function () { removeCar(cars.indexOf(d)); });
+    row.appendChild(remove);
+    box.appendChild(row);
+  }
+
+  /** Puts another car on the form; the one that was there is kept as it is. */
+  function showCar(key) {
+    var d = state.draft;
+    d.cars = d.cars.map(function (c) { return c.carKey === (d.carKey || 0) ? ownFields(d) : c; });
+    Object.assign(d, d.cars.filter(function (c) { return c.carKey === key; })[0]);
+    refillCar();
+  }
+  function refillCar() {
+    var d = state.draft;
+    FORMS[d.kind][1]();
+    renderFindingFields();
+    renderPhotoStrip();
+    updateReport();
+    saveForm(true);
+    $(CONVOY[d.kind].box).scrollIntoView({ block: 'center' });
+  }
+  function addCar() {
+    var d = state.draft;
+    if (!d || !CONVOY[d.kind] || carsOf(d).length >= S.CONVOY_MAX) return;
+    var first = !d.cars || d.cars.length < 2;
+    if (d.kind === 'access' && !d.carriedBy) d.carriedBy = S.accessCarriers[0];        // a convoy is of cars
+    if (first) d.cars = [ownFields(d)];
+    var blank = secDraft(d.kind, d.session, new Date());
+    blank.carKey = d.cars.reduce(function (most, c) { return Math.max(most, c.carKey); }, 0) + 1;
+    if (d.kind === 'access') blank.carriedBy = S.accessCarriers[0];
+    CONVOY[d.kind].copy.forEach(function (k) { blank[k] = d[k]; });
+    d.cars = d.cars.concat([ownFields(blank)]);
+    showCar(blank.carKey);
+    toast('Kendaraan ' + d.cars.length + ' ditambahkan.');
+  }
+  function removeCar(at) {
+    var d = state.draft, key = d.carKey || 0, plate = String(d.plate).trim();
+    var mine = photosOfCar(state.photos, d);
+    if ((mine.length || plate) && !confirm('Hapus kendaraan ' + (at + 1) + (plate ? ' (' + plate + ')' : '') +
+        (mine.length ? ' dan ' + mine.length + ' fotonya' : '') + ' dari laporan ini?')) return;
+    releasePhotoUrls(mine);
+    state.photos = state.photos.filter(function (p) { return mine.indexOf(p) === -1; });
+    d.cars = d.cars.filter(function (c) { return c.carKey !== key; });
+    Object.assign(d, d.cars[Math.min(at, d.cars.length - 1)]);
+    if (d.cars.length < 2) delete d.cars;
+    refillCar();
+  }
+  ['access', 'vehicle'].forEach(function (kind) { $(CONVOY[kind].add).addEventListener('click', addCar); });
 
   /* The camera inside the app (camera.js), beside the phone's own: on every phone since v75 (Billy, 2026-12-16; in v74
      only where Android had ended the app behind the camera). ?kamera=0 in the address hides it on this phone, ?kamera=1
@@ -3708,8 +3938,8 @@
   /* Shared: readiness, preview, photos */
 
   /** What must be set before a photo, because it is burned into the stamp. */
-  function missingForPhoto() {
-    var draft = state.draft;
+  function missingForPhoto(draft) {
+    draft = draft || state.draft;
     var missing = [];
     if (draft.kind === 'incident') {
       if (!draft.incidentType) missing.push('jenis kejadian');
@@ -3784,9 +4014,8 @@
   function endPhotos() { return state.photos.filter(function (p) { return p.source !== 'start'; }).length; }
 
   /** What saving needs on top of that. photoRule says which reports require photos. */
-  function missingForSave() {
-    var draft = state.draft;
-    var missing = missingForPhoto();
+  function missingForSave(draft) {
+    var missing = missingForPhoto(draft);
     if (state.processing) missing.push('foto masih diproses');
     if (draft.kind === 'shift' && !draft.handover) missing.push('Jam serah terima');
     if (draft.kind === 'lds' && !/^\d+$/.test(String(draft.radius))) missing.push('radius penyisiran');
@@ -3861,9 +4090,9 @@
     }
     if (draft.kind === 'access') {
       var goods = filledItems(draft);
-      if (!goods.length || goods.some(function (i) { return !String(i.name).trim(); })) missing.push('nama barang');
+      // The goods and the manifest are optional (v76); a goods line that was begun is finished
+      if (goods.some(function (i) { return !String(i.name).trim(); })) missing.push('nama barang');
       if (goods.some(function (i) { return !String(i.qty).trim(); })) missing.push('jumlah barang');
-      if (!String(draft.manifestNo).trim()) missing.push('no. manifest');
       if (draft.carriedBy === 'Kendaraan' && !String(draft.plate).trim()) missing.push('plat nomor');
       if (!String(draft.carrier).trim()) missing.push('nama pembawa');
       if (!String(draft.approvedBy).trim()) missing.push('ACC oleh');
@@ -3890,14 +4119,20 @@
     }
     if (usesSlots(draft)) {
       slotNames(draft).forEach(function (name, slot) {
-        var photo = photoInSlot(slot);
-        if (!photo || (photo.subject && photo.subject !== name)) missing.push('foto ' + name);
+        // A WT slot holds one photo, and it must be of what the slot is called now
+        if (name && slotNeeded(draft, slot) && !photosInSlot(slot, draft).some(function (p) { return photoFits(p, name); })) {
+          missing.push('foto ' + name);
+        }
       });
     }
     return missing;
   }
 
-  function captionOf(record) { return moduleOf(record.team).caption(record); }
+  /** Of a report, or of a convoy: a list with a report per car. */
+  function captionOf(records) {
+    var list = [].concat(records);
+    return list.length > 1 ? SA.secCaption.convoy(list) : moduleOf(list[0].team).caption(list[0]);
+  }
 
   /**
    * How many photos each report takes.
@@ -3905,14 +4140,15 @@
    *   required  saving waits for at least this many (0 = never required)
    *   cap       the most the form accepts
    * Security's check, incident and shift are suggestions only; Access Control
-   * (3 named slots), a WT KP (exactly 3, plus one per asset Rusak or Hilang)
+   * (named slots: the plate or carrier, v76), a WT KP (exactly 3, plus one per asset Rusak or Hilang)
    * and LDS (at least 4) are required.
    */
   function photoRule(draft) {
     var kind = draft.kind;
     if (kind === 'access' || kind === 'vehicle') {
-      var wanted = slotNames(draft).length;
-      return { min: wanted, max: wanted, required: wanted, cap: wanted };
+      var slots = slotOrder(draft);
+      var needed = slots.filter(function (i) { return slotNeeded(draft, i); }).length;
+      return { min: needed, max: slots.length, required: needed, cap: S.PHOTOS_PER_REPORT };
     }
     if (kind === 'pstart') return { min: 1, max: 1, required: 1, cap: 2 };   // the speedometer
     if (kind === 'wtkp') {
@@ -4178,7 +4414,7 @@
     var rule = photoRule(draft);
     var taken = state.photos.length;
     var full = taken >= rule.cap;
-    var missing = missingForPhoto();
+    var missing = blocksPhoto();
     var damaged = draft.kind === 'wtkp' ? damagedAssets(draft) : [];
 
     $('photos-label').textContent = 'Foto · ' + taken;
@@ -4198,8 +4434,9 @@
 
     /* Where photoRule requires none, the photo count is a suggestion, never a gate: a guard who has none, or
        wants more, still sends. Only what the report cannot be written without
-       blocks saving -- and for access control that includes its three photos. */
-    var saveMissing = missingForSave();
+       blocks saving -- and for access control that includes the photo of the plate. */
+    var saveMissing = missingAll();
+    renderCars();
     $('r-save').disabled = saveMissing.length > 0 || state.saving;
     $('r-blocker').textContent = saveMissing.length ? 'Isi dulu: ' + saveMissing.join(', ') + '.'
       : !rule.required && !taken ? 'Belum ada foto — tetap bisa dikirim.'
@@ -4208,7 +4445,9 @@
       : '';
 
     showFindingFields();
-    $('r-preview').textContent = captionOf(draft);
+    $('r-preview').textContent = captionOf(carsOf(draft).map(function (d) {
+      return Object.assign({}, d, { photos: photosOfCar(state.photos, d) });
+    }));
     saveKept();
     saveForm();
     renderStaleWarning();
@@ -4325,7 +4564,8 @@
 
   function addOnePhoto(file, source, slot) {
     var draft = state.draft;
-    var signature = overlaySignature();
+    var car = draft.carKey || 0;         // whose photo it is, whichever car is on screen by the time it is ready
+    function ofCar() { return carsOf(draft).filter(function (d) { return (d.carKey || 0) === car; })[0]; }
     var fromGallery = source === 'gallery';
     state.processing += 1;
     function finished() { state.processing = Math.max(0, state.processing - 1); }
@@ -4358,14 +4598,20 @@
       return (fix ? addressFor(fix.latitude, fix.longitude) : Promise.resolve(null)).then(function (address) {
         if (address) state.lastAddress = address;
         var module = moduleOf(draft.team);
-        var facts = module.seal(draft, timestamp, fix);
-        // Which of the three access-control photos this is: stamped and sealed.
-        var subject = slot != null ? slotNames(draft)[slot] || '' : '';
+        var view = ofCar();
+        if (!view) return;                // its car was taken out of the convoy meanwhile
+        var facts = module.seal(view, timestamp, fix);
+        // Which of the access-control photos this is: stamped and sealed.
+        var subject = slot != null ? slotNames(view)[slot] || '' : '';
         if (subject) facts.push(subject);
         if (fromGallery) facts.push('GALERI');
+        // Read here together: the form is being filled in meanwhile (v76), and the seal, the text and the signature
+        // must be of the same moment
+        var said = module.stamp(view);
+        var signature = said.join('|');
 
         return SA.seal.compute(file, facts).then(function (seal) {
-          var lines = module.stamp(draft).concat([
+          var lines = said.concat([
             subject ? 'Foto: ' + subject : '',
             !fromGallery ? timestamp
               : timestamp ? timestamp + ' · Dari galeri' : 'Dari galeri, waktu foto tidak diketahui',
@@ -4373,6 +4619,7 @@
             SA.geo.addressText(address)
           ]);
           return SA.photo.process(file, {
+            keepClean: photoFirst(draft) && !fromGallery,
             lines: lines,
             timestamp: timestamp,
             seal: seal,
@@ -4383,8 +4630,12 @@
             /* The guard may have left this report while the photo was being
                stamped. Its stamp and seal belong to that report, so it must not
                land in whichever one is on screen now. */
-            if (state.draft !== draft) return;
-            if (slot != null) {
+            if (state.draft !== draft || !ofCar()) return;
+            if (slot != null && manyPerSlot(draft)) {
+              if (state.photos.length >= S.PHOTOS_PER_REPORT) return;
+              processed.slot = slot;
+              processed.car = car;
+            } else if (slot != null) {
               // A new picture for a slot replaces the old one.
               releasePhotoUrls(state.photos.filter(function (p) { return p.slot === slot; }));
               state.photos = state.photos.filter(function (p) { return p.slot !== slot; });
@@ -4398,6 +4649,10 @@
             processed.latitude = fix ? fix.latitude : null;
             processed.longitude = fix ? fix.longitude : null;
             processed.takenAt = timestamp;
+            if (processed.clean) {
+              processed.address = SA.geo.addressText(address);
+              processed.facts = facts.join('|');
+            }
             processed.sealCode = seal.code;
             processed.sealDigest = seal.digest;
             processed.sealAlgo = seal.algo;
@@ -4406,6 +4661,50 @@
         });
       });
     }).then(function () { finished(); }, function (error) { finished(); throw error; });
+  }
+
+  /**
+   * The photos of a Security Officer report, stamped with the form as it is now saved (v76). Only what the form says
+   * is new: the time, the coordinates and the address are the ones of the moment the photo was taken. One at a time,
+   * for the phone's memory; a photo whose text is already right is left alone.
+   */
+  function stampAgain(whole, photos) {
+    var module = moduleOf(whole.team);
+    var cars = carsOf(whole);
+    return photos.reduce(function (chain, photo) {
+      return chain.then(function () {
+        var draft = cars.filter(function (d) { return (d.carKey || 0) === (photo.car || 0); })[0];
+        if (!photo.clean || !draft) return;
+        var signature = module.stamp(draft).join('|');
+        var subject = photo.slot == null ? '' : slotNames(draft)[photo.slot] || '';
+        if (photo.slot != null && (!subject || !photoFits(photo, subject))) return;       // not part of this report
+        var fix = photo.latitude == null ? null : { latitude: photo.latitude, longitude: photo.longitude };
+        var facts = module.seal(draft, photo.takenAt, fix);
+        if (subject) facts.push(subject);
+        // The facts too: a long reason is cut on the photo but sealed whole
+        if (photo.signature === signature && photo.facts === facts.join('|')) return;
+        return SA.seal.compute(photo.clean, facts).then(function (seal) {
+          return SA.photo.process(photo.clean, {
+            lines: module.stamp(draft).concat([
+              subject ? 'Foto: ' + subject : '', photo.takenAt,
+              fix ? 'Lat: ' + fix.latitude.toFixed(6) + ', Long: ' + fix.longitude.toFixed(6) : '', photo.address || ''
+            ]),
+            timestamp: photo.takenAt, seal: seal, sealPrefix: module.sealPrefix,
+            badge: module.badge(draft), fallback: module.fallback(draft)
+          }).then(function (made) {
+            photo.blob = made.blob;
+            photo.width = made.width;
+            photo.height = made.height;
+            photo.signature = signature;
+            photo.facts = facts.join('|');
+            photo.subject = subject;
+            photo.sealCode = seal.code;
+            photo.sealDigest = seal.digest;
+            photo.sealAlgo = seal.algo;
+          });
+        });
+      });
+    }, Promise.resolve());
   }
 
   var stripUrls = [];
@@ -4454,7 +4753,7 @@
     var cells = $('photo-strip').children;
     var stale = false;
     state.photos.forEach(function (photo, index) {
-      var outdated = photo.signature !== current;
+      var outdated = !photo.clean && photo.signature !== current;      // a clean copy is stamped again at Simpan
       if (outdated) stale = true;
       if (cells[index]) cells[index].classList.toggle('stale', outdated);
     });
@@ -4466,9 +4765,193 @@
 
   /* ── Saving ─────────────────────────────────────────────────────────── */
 
+  function lockForm(on) { $('screen-report').inert = on; }
+
+  /** The report as it is stored, from the form (or one car of it) and its photos. */
+  function recordOf(draft, photos, now) {
+    // A shift report's A and B are read again at the moment of saving, so a
+    // check sent while this screen was open is not missed.
+    if (draft.kind === 'shift') {
+      draft.checkLines = checkLines(draft, now);
+      draft.incidentSummary = incidentSummary();
+    }
+
+    var record = moduleOf(draft.team).recordBase(draft, now, draft.session || state.sessions[draft.team]);
+    // Slot photos are filed in the order shown: manifest, plate, goods; the KP's three, then each damaged asset.
+    // A WT photo whose asset is no longer counted is left out (v65).
+    var names = usesSlots(draft) ? slotNames(draft) : null;
+    var order = names && slotOrder(draft);
+    record.photos = photos.filter(function (p) {
+      return !names || (p.slot != null && names[p.slot] && photoFits(p, names[p.slot]));
+    }).sort(function (a, b) {
+        if (a.slot == null || b.slot == null || !order) return 0;
+        return order.indexOf(a.slot) - order.indexOf(b.slot);
+      }).map(function (p) {
+        return {
+          blob: p.blob, thumb: p.thumb, width: p.width, height: p.height,
+          latitude: p.latitude, longitude: p.longitude, source: p.source,
+          takenAt: p.takenAt, sealCode: p.sealCode, sealDigest: p.sealDigest, sealAlgo: p.sealAlgo,
+          slot: p.slot == null ? null : p.slot, subject: p.subject || ''
+        };
+      });
+
+    if (draft.kind === 'wtkp') {
+      record.segment = draft.segment;
+      record.kp = draft.kp;
+      record.condition = draft.condition;
+      if (draft.skipped && draft.skipFrom) {
+        // v65: a stretch not walked -- no condition, finding or assets of its own
+        record.skipped = true;
+        record.skipFrom = draft.skipFrom;
+        record.skipReason = draft.skipReason;
+        record.skipNote = String(draft.skipNote).trim();
+        record.condition = W.conditions[0].label;
+      }
+      record.other = draft.condition === SA.WT.CONDITION_OTHER ? String(draft.other).trim() : '';
+      record.extraNote = draft.condition === SA.WT.CONDITION_OTHER ? '' : String(draft.extraNote).trim();
+    } else if (draft.kind === 'lds') {
+      record.ldsTime = draft.ldsTime;
+      record.ldsSegment = draft.ldsSegment;
+      record.ldsKp = draft.ldsKp;
+      record.landmark = String(draft.landmark).trim();
+      record.radius = String(draft.radius).trim();
+      record.result = draft.result;
+      record.finding = draft.result === 'found' ? String(draft.finding).trim() : '';
+    } else if (draft.kind === 'access') {
+      record.direction = draft.direction;
+      record.accessTime = draft.accessTime;
+      record.from = String(draft.from).trim();
+      record.to = String(draft.to).trim();
+      record.approvedBy = String(draft.approvedBy).trim();
+      if (draft.mirror) record.mirror = draft.mirror;      // a form begun on v65-v67
+      record.items = filledItems(draft).map(function (i) {
+        return { name: String(i.name).trim(), qty: String(i.qty).trim(), unit: String(i.unit).trim() };
+      });
+      record.manifestNo = String(draft.manifestNo).trim().toUpperCase();
+      record.carriedBy = draft.carriedBy;
+      record.carrier = String(draft.carrier).trim();
+      record.plate = draft.carriedBy === S.CARRIED_BY_HAND ? '' : plateText(draft.plate);
+    } else if (draft.kind === 'vehicle') {
+      ['direction', 'vehicleTime', 'vehicleType', 'mirror'].forEach(function (k) { record[k] = draft[k]; });
+      record.plate = plateText(draft.plate);
+      record.driver = String(draft.driver).trim();
+      record.passengers = Number(draft.passengers) || 0;
+      record.company = String(draft.company).trim();
+      record.purpose = draft.direction === 'Masuk' ? String(draft.purpose).trim() : '';
+      record.mirrorReason = draft.mirror === S.MIRROR_NOT_DONE ? draft.mirrorReason : '';
+      record.mirrorNote = record.mirrorReason === 'Lainnya' ? String(draft.mirrorNote).trim() : '';
+      record.vehicleFinding = draft.mirror === S.MIRROR_FOUND ? String(draft.vehicleFinding).trim() : '';
+    } else if (draft.kind === 'social') {
+      ['socialTime', 'socialSegment', 'socialKp'].forEach(function (k) { record[k] = draft[k]; });
+      ['place', 'audienceOther', 'keyPerson', 'topicOther', 'response'].forEach(function (k) { record[k] = String(draft[k]).trim(); });
+      record.audience = draft.audience.slice();
+      record.topics = draft.topics.slice();
+      record.people = Number(draft.people) || 0;
+    } else if (draft.kind === 'body') {
+      record.direction = draft.direction;
+      record.category = draft.category;
+      record.method = draft.method;
+      record.people = Number(draft.people) || 0;
+      record.names = SA.secRecords.lines(draft.names).join('\n');
+      record.company = String(draft.company).trim();
+      record.purpose = draft.direction === 'Masuk' ? String(draft.purpose).trim() : '';
+      record.visiting = draft.direction === 'Masuk' ? String(draft.visiting).trim() : '';
+      record.bodyTime = draft.bodyTime;
+      record.bodyResult = draft.bodyResult;
+      record.bodyFinding = draft.bodyResult === 'found' ? String(draft.bodyFinding).trim() : '';
+    } else if (draft.kind === 'check') {
+      record.hour = draft.hour;
+      if (draft.missed) {
+        record.missed = true;
+        record.missedReason = draft.missedReason;
+        record.missedNote = String(draft.missedNote).trim();
+      }
+    } else if (draft.kind === 'patrol') {
+      record.point = draft.point;
+      record.area = draft.point || String(draft.area).trim();
+      record.facility = draft.point ? draft.facility : '';
+      // Frozen, so a later change to the list never rewrites a sent report.
+      record.rawan = SA.patrolRecords.rawanOf(record);
+      // Going out or coming back (v56): from this shift's earlier guard tours at the point
+      var pass = SA.patrolRecords.passFor(draft, state.sessionRecords);
+      if (pass) {
+        record.pass = pass.name;
+        record.passNo = pass.n;
+      }
+      record.check = draft.skipped ? '' : String(draft.check).trim();
+      if (draft.skipped && draft.point) {
+        record.skipped = true;
+        record.skipReason = draft.skipReason;
+        record.skipNote = String(draft.skipNote).trim();
+        record.facility = '';
+        record.patrolResult = 'none';
+      }
+      record.weather = draft.weather;
+      record.road = draft.road;
+      record.traffic = String(draft.traffic).trim() || P.NIHIL;
+      record.crash = String(draft.crash).trim() || P.NIHIL;
+      record.gangguanSummary = gangguanSummary();
+      if (!record.skipped) record.patrolResult = draft.patrolResult;
+      record.patrolFinding = record.patrolResult === 'found' ? String(draft.patrolFinding).trim() : '';
+      record.fieldInterview = String(draft.fieldInterview).trim();
+      rememberPatrol(record);
+    } else if (draft.kind === 'pstart') {
+      record.kmStart = String(draft.kmStart).trim();
+    } else if (draft.kind === 'pend') {
+      patrolShiftSummary(draft);
+      record.kmStart = String(draft.kmStart).trim();
+      record.kmEnd = String(draft.kmEnd).trim();
+      record.points = draft.points.map(function (p) {
+        return SA.patrolRecords.done(p) ? p
+          : Object.assign({}, p, { reason: String(draft.reasons[p.name] || '').trim() });
+      });
+      record.tours = draft.tours;
+      record.findingList = draft.findingList;
+      record.nextOfficers = draft.nextOfficers.slice();
+      record.nextTni = String(draft.nextTni || '').trim();
+    } else if (draft.kind === 'office') {
+      record.visitors = Number(draft.visitors) || 0;
+      record.visitTimes = draft.visitTimes.slice();
+      record.situation = String(draft.situation).trim() || O.SITUATION;
+    } else if (draft.kind === 'giat' || draft.kind === 'event') {
+      Object.assign(record, SA.mgmtRecords.fields(draft));
+    } else if (draft.kind === 'close') {
+      record.closeTime = draft.closeTime;
+      record.followUp = String(draft.followUp).trim();
+      record.ref = draft.ref;
+    } else if (draft.kind === 'incident') {
+      record.incidentType = draft.incidentType;
+      record.otherText = draft.incidentType === SA.otherTypeOf(draft.team) ? draft.otherText.trim() : '';
+      record.answers = {};
+      S.questions.forEach(function (q) {
+        record.answers[q.key] = (draft.answers[q.key] || '').trim();
+      });
+      record.tindakan = draft.tindakan.trim();
+      if (draft.team === 'mgmt') record.demikian = String(draft.demikian || '').trim() || MG.DEMIKIAN.incident;
+    } else {
+      record.checkLines = draft.checkLines;
+      record.incidentSummary = draft.incidentSummary;
+      record.handover = draft.handover;
+      record.nextOfficers = draft.nextOfficers.slice();
+      record.nextBko = draft.nextBko.trim();
+      record.finalSituation = draft.finalSituation.trim() || S.FINAL_SITUATION;
+    }
+
+    if (draft.kind === 'wtkp') {
+      record.assets = record.skipped ? {} : SA.wtAssetCounts(draft);    // counts per condition, the zeros left out
+      record.buildings = record.skipped ? {} : Object.assign({}, draft.buildings);
+    }
+    // A finding keeps what was done and whether it is finished.
+    if (SA.findings.is(record)) {
+      record.status = draft.status === 'Close' ? 'Close' : 'Open';
+      if (record.kind !== 'incident') record.followUp = String(draft.followUp).trim();
+    }
+    return record;
+  }
+
   $('r-save').addEventListener('click', function () {
     if (state.saving) return;
-    if (this.disabled || missingForSave().length) { updateReport(); return; }
+    if (this.disabled || missingAll().length) { updateReport(); return; }
     var button = this;
     state.saving = true;         // until it is in the database or has failed: typing must not re-open the button
     clearTimeout(formTimer);
@@ -4479,192 +4962,30 @@
     button.lastChild.nodeValue = 'Menyimpan…';
 
     var draft = state.draft;
+    var photos = state.photos.slice();
     var now = new Date();
+    // Stamping takes seconds on a slow phone: until it is saved, nothing on the form can be changed or left
+    lockForm(true);
 
-    loadSessionRecords().then(function () {
-      // A shift report's A and B are read again at the moment of saving, so a
-      // check sent while this screen was open is not missed.
-      if (draft.kind === 'shift') {
-        draft.checkLines = checkLines(draft, now);
-        draft.incidentSummary = incidentSummary();
-      }
-
-      var record = moduleOf(draft.team).recordBase(draft, now, draft.session || state.sessions[draft.team]);
-      // Slot photos are filed in slot order: manifest, plate, goods; the KP's three, then each damaged asset.
-      // A WT photo whose asset is no longer counted is left out (v65).
-      var names = usesSlots(draft) ? slotNames(draft) : null;
-      record.photos = state.photos.filter(function (p) {
-        return !names || (p.slot != null && p.slot < names.length && (!p.subject || p.subject === names[p.slot]));
-      }).sort(function (a, b) {
-          return (a.slot == null ? 0 : a.slot) - (b.slot == null ? 0 : b.slot);
-        }).map(function (p) {
-          return {
-            blob: p.blob, thumb: p.thumb, width: p.width, height: p.height,
-            latitude: p.latitude, longitude: p.longitude, source: p.source,
-            takenAt: p.takenAt, sealCode: p.sealCode, sealDigest: p.sealDigest, sealAlgo: p.sealAlgo,
-            slot: p.slot == null ? null : p.slot, subject: p.subject || ''
-          };
-        });
-
-      if (draft.kind === 'wtkp') {
-        record.segment = draft.segment;
-        record.kp = draft.kp;
-        record.condition = draft.condition;
-        if (draft.skipped && draft.skipFrom) {
-          // v65: a stretch not walked -- no condition, finding or assets of its own
-          record.skipped = true;
-          record.skipFrom = draft.skipFrom;
-          record.skipReason = draft.skipReason;
-          record.skipNote = String(draft.skipNote).trim();
-          record.condition = W.conditions[0].label;
-        }
-        record.other = draft.condition === SA.WT.CONDITION_OTHER ? String(draft.other).trim() : '';
-        record.extraNote = draft.condition === SA.WT.CONDITION_OTHER ? '' : String(draft.extraNote).trim();
-      } else if (draft.kind === 'lds') {
-        record.ldsTime = draft.ldsTime;
-        record.ldsSegment = draft.ldsSegment;
-        record.ldsKp = draft.ldsKp;
-        record.landmark = String(draft.landmark).trim();
-        record.radius = String(draft.radius).trim();
-        record.result = draft.result;
-        record.finding = draft.result === 'found' ? String(draft.finding).trim() : '';
-      } else if (draft.kind === 'access') {
-        record.direction = draft.direction;
-        record.accessTime = draft.accessTime;
-        record.from = String(draft.from).trim();
-        record.to = String(draft.to).trim();
-        record.approvedBy = String(draft.approvedBy).trim();
-        if (draft.mirror) record.mirror = draft.mirror;      // a form begun on v65-v67
-        record.items = filledItems(draft).map(function (i) {
-          return { name: String(i.name).trim(), qty: String(i.qty).trim(), unit: String(i.unit).trim() };
-        });
-        record.manifestNo = String(draft.manifestNo).trim().toUpperCase();
-        record.carriedBy = draft.carriedBy;
-        record.carrier = String(draft.carrier).trim();
-        record.plate = draft.carriedBy === S.CARRIED_BY_HAND ? '' : plateText(draft.plate);
-      } else if (draft.kind === 'vehicle') {
-        ['direction', 'vehicleTime', 'vehicleType', 'mirror'].forEach(function (k) { record[k] = draft[k]; });
-        record.plate = plateText(draft.plate);
-        record.driver = String(draft.driver).trim();
-        record.passengers = Number(draft.passengers) || 0;
-        record.company = String(draft.company).trim();
-        record.purpose = draft.direction === 'Masuk' ? String(draft.purpose).trim() : '';
-        record.mirrorReason = draft.mirror === S.MIRROR_NOT_DONE ? draft.mirrorReason : '';
-        record.mirrorNote = record.mirrorReason === 'Lainnya' ? String(draft.mirrorNote).trim() : '';
-        record.vehicleFinding = draft.mirror === S.MIRROR_FOUND ? String(draft.vehicleFinding).trim() : '';
-      } else if (draft.kind === 'social') {
-        ['socialTime', 'socialSegment', 'socialKp'].forEach(function (k) { record[k] = draft[k]; });
-        ['place', 'audienceOther', 'keyPerson', 'topicOther', 'response'].forEach(function (k) { record[k] = String(draft[k]).trim(); });
-        record.audience = draft.audience.slice();
-        record.topics = draft.topics.slice();
-        record.people = Number(draft.people) || 0;
-      } else if (draft.kind === 'body') {
-        record.direction = draft.direction;
-        record.category = draft.category;
-        record.method = draft.method;
-        record.people = Number(draft.people) || 0;
-        record.names = SA.secRecords.lines(draft.names).join('\n');
-        record.company = String(draft.company).trim();
-        record.purpose = draft.direction === 'Masuk' ? String(draft.purpose).trim() : '';
-        record.visiting = draft.direction === 'Masuk' ? String(draft.visiting).trim() : '';
-        record.bodyTime = draft.bodyTime;
-        record.bodyResult = draft.bodyResult;
-        record.bodyFinding = draft.bodyResult === 'found' ? String(draft.bodyFinding).trim() : '';
-      } else if (draft.kind === 'check') {
-        record.hour = draft.hour;
-        if (draft.missed) {
-          record.missed = true;
-          record.missedReason = draft.missedReason;
-          record.missedNote = String(draft.missedNote).trim();
-        }
-      } else if (draft.kind === 'patrol') {
-        record.point = draft.point;
-        record.area = draft.point || String(draft.area).trim();
-        record.facility = draft.point ? draft.facility : '';
-        // Frozen, so a later change to the list never rewrites a sent report.
-        record.rawan = SA.patrolRecords.rawanOf(record);
-        // Going out or coming back (v56): from this shift's earlier guard tours at the point
-        var pass = SA.patrolRecords.passFor(draft, state.sessionRecords);
-        if (pass) {
-          record.pass = pass.name;
-          record.passNo = pass.n;
-        }
-        record.check = draft.skipped ? '' : String(draft.check).trim();
-        if (draft.skipped && draft.point) {
-          record.skipped = true;
-          record.skipReason = draft.skipReason;
-          record.skipNote = String(draft.skipNote).trim();
-          record.facility = '';
-          record.patrolResult = 'none';
-        }
-        record.weather = draft.weather;
-        record.road = draft.road;
-        record.traffic = String(draft.traffic).trim() || P.NIHIL;
-        record.crash = String(draft.crash).trim() || P.NIHIL;
-        record.gangguanSummary = gangguanSummary();
-        if (!record.skipped) record.patrolResult = draft.patrolResult;
-        record.patrolFinding = record.patrolResult === 'found' ? String(draft.patrolFinding).trim() : '';
-        record.fieldInterview = String(draft.fieldInterview).trim();
-        rememberPatrol(record);
-      } else if (draft.kind === 'pstart') {
-        record.kmStart = String(draft.kmStart).trim();
-      } else if (draft.kind === 'pend') {
-        patrolShiftSummary(draft);
-        record.kmStart = String(draft.kmStart).trim();
-        record.kmEnd = String(draft.kmEnd).trim();
-        record.points = draft.points.map(function (p) {
-          return SA.patrolRecords.done(p) ? p
-            : Object.assign({}, p, { reason: String(draft.reasons[p.name] || '').trim() });
-        });
-        record.tours = draft.tours;
-        record.findingList = draft.findingList;
-        record.nextOfficers = draft.nextOfficers.slice();
-        record.nextTni = String(draft.nextTni || '').trim();
-      } else if (draft.kind === 'office') {
-        record.visitors = Number(draft.visitors) || 0;
-        record.visitTimes = draft.visitTimes.slice();
-        record.situation = String(draft.situation).trim() || O.SITUATION;
-      } else if (draft.kind === 'giat' || draft.kind === 'event') {
-        Object.assign(record, SA.mgmtRecords.fields(draft));
-      } else if (draft.kind === 'close') {
-        record.closeTime = draft.closeTime;
-        record.followUp = String(draft.followUp).trim();
-        record.ref = draft.ref;
-      } else if (draft.kind === 'incident') {
-        record.incidentType = draft.incidentType;
-        record.otherText = draft.incidentType === SA.otherTypeOf(draft.team) ? draft.otherText.trim() : '';
-        record.answers = {};
-        S.questions.forEach(function (q) {
-          record.answers[q.key] = (draft.answers[q.key] || '').trim();
-        });
-        record.tindakan = draft.tindakan.trim();
-        if (draft.team === 'mgmt') record.demikian = String(draft.demikian || '').trim() || MG.DEMIKIAN.incident;
-      } else {
-        record.checkLines = draft.checkLines;
-        record.incidentSummary = draft.incidentSummary;
-        record.handover = draft.handover;
-        record.nextOfficers = draft.nextOfficers.slice();
-        record.nextBko = draft.nextBko.trim();
-        record.finalSituation = draft.finalSituation.trim() || S.FINAL_SITUATION;
-      }
-
-      if (draft.kind === 'wtkp') {
-        record.assets = record.skipped ? {} : SA.wtAssetCounts(draft);    // counts per condition, the zeros left out
-        record.buildings = record.skipped ? {} : Object.assign({}, draft.buildings);
-      }
-      // A finding keeps what was done and whether it is finished.
-      if (SA.findings.is(record)) {
-        record.status = draft.status === 'Close' ? 'Close' : 'Open';
-        if (record.kind !== 'incident') record.followUp = String(draft.followUp).trim();
-      }
+    loadSessionRecords().then(function () { return stampAgain(draft, photos); }).then(function () {
+      var cars = carsOf(draft);
+      var records = cars.map(function (d) { return recordOf(d, photosOfCar(photos, d), now); });
 
       var clear = keptFields(draft) ? [keptKey(draft.team, draft.kind), keptPhotosKey(draft.team, draft.kind)] : FORM_KEYS;
-      return SA.db.add(record, { uid: draft.uid, clear: clear }).then(function (saved) {
+      if (records.length > 1) {
+        records.forEach(function (record, i) {
+          record.uid = draft.uid + '-' + cars[i].carKey;
+          record.convoy = { id: draft.uid, no: i + 1, of: records.length };
+        });
+        return SA.db.addAll(records, { uid: draft.uid, clear: clear });
+      }
+      return SA.db.add(records[0], { uid: draft.uid, clear: clear }).then(function (saved) {
         // Closing a finding marks the original, so Riwayat shows it closed.
         if (saved.kind !== 'close' || !saved.ref || saved.ref.id == null) return saved;
         return SA.db.markClosed(saved.ref.id, saved.timestamp).then(function () { return saved; });
       });
     }).then(function (saved) {
+      lockForm(false);
       if (keptFields(draft)) clearKept(draft.team, draft.kind);   // sent: nothing left to keep
       state.saving = false;
       if (formUid) formStore.drop(formUid).catch(function () {});
@@ -4693,9 +5014,10 @@
         afterStart();
         return;
       }
-      toast('Tersimpan.');
+      toast(Array.isArray(saved) ? 'Tersimpan: ' + saved.length + ' kendaraan.' : 'Tersimpan.');
       openSend(saved);
     }).catch(function (error) {
+      lockForm(false);
       state.saving = false;
       button.disabled = false;
       button.innerHTML = label;
@@ -4710,22 +5032,38 @@
 
   /* Everything is decided before the tap, so the tap handler has only
      navigator.share() left to run -- anything slower costs the gesture. */
-  function openSend(record) {
-    var caption = captionOf(record);
+  /** Chrome hands over at most 10 files at a time: more photos go in parts, the caption with the first. */
+  var SHARE_MAX = 10;
+
+  /** `given`: a report, or the cars of a convoy. One car of a convoy, from Riwayat, brings the others along. */
+  function openSend(given) {
+    if (Array.isArray(given) || !given.convoy) { showSend([].concat(given)); return; }
+    SA.db.ofShift(given.sessionId, given.date, given.date).then(function (records) {
+      var all = records.filter(function (r) { return r.convoy && r.convoy.id === given.convoy.id; })
+        .sort(function (a, b) { return a.convoy.no - b.convoy.no; });
+      showSend(all.length ? all : [given]);
+    }).catch(function () { showSend([given]); });
+  }
+
+  function showSend(records) {
+    var record = records[0];
+    var caption = captionOf(records);
     var base = SA.fileSafe(moduleOf(record.team).fileLabel(record));
-    var files = (record.photos || []).map(function (photo, index) {
+    var photos = records.reduce(function (list, r) { return list.concat(r.photos || []); }, []);
+    var files = photos.map(function (photo, index) {
       return new File([photo.blob], base + '_' + (index + 1) + '.jpg', { type: 'image/jpeg' });
     });
 
     var mode = 'none';
     if (files.length && navigator.canShare) {
-      if (navigator.canShare({ files: files, text: caption })) mode = 'text';
-      else if (navigator.canShare({ files: files })) mode = 'files';
+      var some = files.slice(0, SHARE_MAX);
+      if (navigator.canShare({ files: some, text: caption })) mode = 'text';
+      else if (navigator.canShare({ files: some })) mode = 'files';
     } else if (!files.length && navigator.share) {
       mode = 'textonly';
     }
 
-    state.sending = { record: record, caption: caption, files: files, mode: mode };
+    state.sending = { record: record, records: records, photos: photos, caption: caption, files: files, mode: mode, part: 0 };
     renderSend();
     show('send');
   }
@@ -4736,7 +5074,7 @@
     var sending = state.sending;
     var strip = $('send-photos');
     strip.innerHTML = '';
-    (sending.record.photos || []).forEach(function (photo) {
+    sending.photos.forEach(function (photo) {
       var cell = document.createElement('div');
       cell.className = 'shot';
       var image = document.createElement('img');
@@ -4750,6 +5088,7 @@
 
     $('send-caption').textContent = sending.caption;
     $('send-share').disabled = sending.mode === 'none';
+    renderPart();
     // The two-part fallback, when the photos-and-caption share is offered.
     var split = sending.mode === 'text' || sending.mode === 'files';
     $('send-alt').classList.toggle('hidden', !split);
@@ -4775,6 +5114,8 @@
       sending.mode === 'none' ? 'Browser ini tidak bisa membagikan. Buka lewat Chrome (Android) atau Safari (iPhone), atau Salin Caption.'
       : sending.mode === 'textonly' ? 'Tanpa foto — hanya teks laporan yang dikirim.'
       : pasting ? 'Browser ini hanya mengirim foto — caption sudah disalin, tinggal ditempel.'
+      : sending.files.length > SHARE_MAX ? sending.files.length + ' foto dikirim bertahap, ' + SHARE_MAX +
+        ' foto sekali kirim. Caption ikut di bagian pertama.'
       : 'Foto dan caption dikirim bersamaan.';
 
     /* Which icon to tap on Android's share sheet. The top row (contact photos)
@@ -4797,6 +5138,13 @@
     $('send-env').classList.add('hidden');
   }
 
+  /** Which photos the button sends now, when there are more than one share can carry. */
+  function renderPart() {
+    var sending = state.sending, n = sending.files.length, from = sending.part * SHARE_MAX;
+    $('send-share-text').textContent = n <= SHARE_MAX ? 'Kirim ke WhatsApp'
+      : 'Kirim foto ' + (from + 1) + '–' + Math.min(n, from + SHARE_MAX) + ' dari ' + n;
+  }
+
   $('send-back').addEventListener('click', function () { goMain(); });
   $('send-next').addEventListener('click', function () { openReport('wtkp'); });
   $('send-gate').addEventListener('click', openGate);
@@ -4805,18 +5153,41 @@
     var r = state.sending && state.sending.record;
     if (!r) return;
     var out = r.direction === 'Keluar';
-    openReport('access', null, null, null, null, { direction: out ? 'Barang keluar' : 'Barang masuk',
-      from: out ? r.post : r.company || '', to: out ? '' : r.post, carriedBy: 'Kendaraan', plate: r.plate, carrier: r.driver });
+    var start = { direction: out ? 'Barang keluar' : 'Barang masuk',
+      from: out ? r.post : r.company || '', to: out ? '' : r.post, carriedBy: 'Kendaraan', plate: r.plate, carrier: r.driver };
+    var cars = state.sending.records;
+    if (cars.length > 1) {                // a convoy: a tab for each; those without goods are taken out by hand
+      start.carKey = 0;
+      start.cars = cars.map(function (v, i) {
+        return { carKey: i, items: [blankItem()], manifestNo: '', carriedBy: 'Kendaraan', carrier: v.driver, plate: v.plate };
+      });
+    }
+    openReport('access', null, null, null, null, start);
   });
 
   /* Send one report: photos with the caption, or -- the fallback (v36), when
      WhatsApp says "Tidak dapat mengirim pesan kosong" -- the photos alone
      (caption copied, to paste) and the text as its own message. */
   function sendReport(payload, done) {
-    var record = state.sending.record;
+    var sending = state.sending;
+    var ids = sending.records.map(function (r) { return r.id; });
+    var parts = payload.files && sending.files.length > SHARE_MAX;
+    var last = !parts || (sending.part + 1) * SHARE_MAX >= sending.files.length;
+    if (parts) {
+      payload.files = sending.files.slice(sending.part * SHARE_MAX, (sending.part + 1) * SHARE_MAX);
+      if (sending.part) delete payload.text;                   // the caption went with the first part
+    }
     share(payload, {
-      status: 'send-status', env: 'send-env', done: done,
-      mark: function () { return SA.db.markSent([record.id], new Date().toISOString()); },
+      status: 'send-status', env: 'send-env',
+      done: last ? done : 'Bagian ' + (sending.part + 1) + ' terkirim. Ketuk tombol kirim lagi untuk foto berikutnya.',
+      mark: function () {
+        if (parts) {
+          sending.part = last ? 0 : sending.part + 1;
+          if (state.sending === sending) renderPart();
+        }
+        // "terkirim" only once all of it is
+        return last ? SA.db.markSent(ids, new Date().toISOString()) : Promise.resolve();
+      },
       failed: function (error) { return 'Gagal mengirim: ' + describe(error) + '. Salin caption lalu kirim manual.'; }
     });
   }
@@ -5398,7 +5769,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v75';
+  var BUILD = 'v77';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 

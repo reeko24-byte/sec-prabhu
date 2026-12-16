@@ -212,9 +212,21 @@
               });
             }));
           }).then(function (list) {
+            /* A convoy (v77) is saved whole or not at all, but its copies are written one by one before that. Some of
+               them, with no sign that the saving was finished: it was not, and its form is still there. */
+            function halfConvoy(record) {
+              if (!record.convoy) return false;
+              var cars = all.filter(function (n) {
+                return n.indexOf('lap/') === 0 && decodeURIComponent(n.split('/')[2]).indexOf(record.convoy.id + '-') === 0;
+              });
+              return cars.length < record.convoy.of && !cars.some(function (n) {
+                return here[decodeURIComponent(n.split('/')[2])] || all.indexOf('tanda/' + n.split('/')[2]) !== -1;
+              });
+            }
             list.sort(function (a, b) { return (a.marks.id || Infinity) - (b.marks.id || Infinity) || (a.name < b.name ? -1 : 1); });
             return each(list, function (one) {
               return read(one.name).then(function (record) {
+                if (halfConvoy(record)) return drop(one.name);
                 record.uid = record.uid || decodeURIComponent(one.name.split('/')[2]);
                 ['sentAt', 'exportedAt', 'closedAt'].forEach(function (k) { if (one.marks[k]) record[k] = one.marks[k]; });
                 var id = one.marks.id;

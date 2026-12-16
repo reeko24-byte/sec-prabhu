@@ -221,6 +221,57 @@
       });
     },
 
+    /**
+     * The cars of one convoy (v77), each a report of its own with its own uid: all of them or none, in one
+     * transaction. One that is there already (a double tap, or put back from its second copy) is not made twice.
+     */
+    addAll: function (records, form) {
+      function copies() { return Promise.all(records.map(function (r) { return SA.backup.put(r); })); }
+      function write() {
+        return tx([RECORDS, PREFS], 'readwrite', function (store, set) {
+          var saved = [];
+          var known = store(PREFS).get('savedForms');
+          known.onsuccess = function () {
+            var list = known.result && known.result.value || [], fresh = [];
+            function next(i) {
+              if (i === records.length) {
+                set(saved);                          // here, not at the start: tx takes what its work returned first
+                fresh.push({ uid: form.uid, id: saved[0].id });
+                store(PREFS).put({ key: 'savedForms', value: list.concat(fresh).slice(-400) });
+                (form.clear || []).forEach(function (key) { store(PREFS).delete(key); });
+                return;
+              }
+              var record = records[i];
+              function add() {
+                delete record.id;                  // of a try that was rolled back
+                var request = store(RECORDS).add(record);
+                request.onsuccess = function () {
+                  record.id = request.result;
+                  saved.push(record);
+                  fresh.push({ uid: record.uid, id: record.id });
+                  next(i + 1);
+                };
+              }
+              var before = list.filter(function (f) { return f.uid === record.uid; })[0];
+              if (!before) { add(); return; }
+              var old = store(RECORDS).get(before.id);
+              old.onsuccess = function () { if (old.result) { saved.push(old.result); next(i + 1); } else add(); };
+            }
+            next(0);
+          };
+        });
+      }
+      return copies().then(write).catch(function (error) {
+        if (!error || error.name !== 'QuotaExceededError') throw error;
+        return SA.db.all().then(function (all) { return SA.backup.tidy(all, true); }).then(write);
+      }).then(function (saved) {
+        SA.backup.mark(saved);
+        return changed(saved);
+      }, function (error) {
+        return SA.backup.remove(records).then(function () { throw error; });
+      });
+    },
+
     /** Into the database only: `add` without its second copy, and what the second copy puts back. */
     restore: function (record, form) {
       form = form || { uid: record.uid };
@@ -235,7 +286,10 @@
           var list = known.result && known.result.value || [];
           function fresh() {
             write(function () {
-              store(PREFS).put({ key: 'savedForms', value: list.concat([{ uid: form.uid, id: record.id }]).slice(-400) });
+              var made = [{ uid: form.uid, id: record.id }];
+              // A car of a convoy put back: the form all its cars came from is saved too
+              if (record.convoy) made.push({ uid: record.convoy.id, id: record.id });
+              store(PREFS).put({ key: 'savedForms', value: list.concat(made).slice(-400) });
               (form.clear || []).forEach(function (key) { store(PREFS).delete(key); });
             });
           }

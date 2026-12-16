@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v75`)
-- `BUILD` in `js/app.js` (now `v75`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v77`)
+- `BUILD` in `js/app.js` (now `v77`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v75 · cache v75`; if the two differ, the new version downloaded but the app
+`kode v77 · cache v77`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1324,3 +1324,46 @@ Patrol 8 may use the gallery on all its reports (`SA.GALLERY_PATROLS` in js/opti
 photos carry "Dari galeri" and their own time or none, as in v73. The other patrols stay camera only.
 
 **Upload v75**: index.html, sw.js, styles.css, js/app.js, js/camera.js, js/options.js on top of v74.
+
+## v76 (2026-12-16) — Security Officer: photo first; optional goods and photos; selfie
+
+Asked for by the Security Officers, so that nobody is held up at the gate.
+
+- **Photo first**, on every Security Officer report (`photoFirst` in app.js; the other teams are as before). The photos
+  stand above the form and the camera is open from the start; "Simpan & kirim" stays shut until everything required is there.
+  What is printed on the photo is not known yet at that moment, so each photo keeps a clean copy (`photo.clean`, in the
+  form's own storage only, never in the report) and is stamped again at Simpan (`stampAgain`). The time, coordinates and
+  address stay those of the photo. The seal is then computed over the clean copy.
+- **Access Control Barang**: goods (text and photo) and Cargo Manifest (number and photo) are optional. Required: the photo of
+  the plate, or of the carrier when Dijinjing. A goods line that was begun needs its name and number. The caption says
+  "Barang sesuai Cargo Manifest" only when there is a number or a photo of it.
+- **Access Control Kendaraan**: required photo Plat Nomor; optional Pengecekan Kendaraan (new) and Pengecekan Kolong (Mirror).
+  The mirror's result is still asked. The mirror keeps slot 1, the new photo is slot 2, so older reports line up.
+- Named photos can be missing, so the Excel puts each under its own slot, not by its place in the list (sheets.js).
+- **Selfie** in "Kamera di aplikasi", for every team: the preview is a mirror, the stored photo is not. Every opening starts
+  with the back camera.
+
+- **Review before upload**: the form is locked while saving (`lockForm`): stamping again takes seconds, and leaving the
+  form meanwhile saved a check without its photos. Signature, sealed facts and printed lines are read at one moment.
+
+**Upload v76**: index.html, sw.js, styles.css, js/app.js, js/camera.js, js/options.js, js/photo.js, js/sec-caption.js,
+js/seal.js, js/sheets.js on top of v75. Stress scenarios 30, 31 and 32 are new.
+
+## v77 (2026-12-16) — Access Control: convoys, and several photos per item
+
+- **Several photos per item** on Access Control Barang and Kendaraan: up to `PHOTOS_PER_ITEM` (5) each, `PHOTOS_PER_REPORT`
+  (30) in all. Each thumbnail has its own ×. A new photo is added; it used to replace the old one. WT slots are as before.
+- **Convoy**: "+ Tambah kendaraan (konvoi)", up to `CONVOY_MAX` (10). One tab per car. Shared: Arah and Pukul (Barang also
+  Dari, Menuju, ACC). Everything else and the photos are per car (`CONVOY`, `draft.cars`, `photo.car` in app.js). A new
+  car copies Perusahaan and Keperluan of the one before it. The same plate twice is refused.
+- **One record per car**, tied by `record.convoy` {id, no, of}: the counts, findings, Riwayat and Excel stay per car. One
+  WhatsApp message for all of them (`SA.secCaption.convoy`); "Kirim" on any of them in Riwayat sends the whole convoy.
+- Saved whole or not at all: `SA.db.addAll` writes them in one transaction. The second copies are written one by one
+  before that, so `backup.recover` leaves out a convoy of which only a part was copied (the form is still there then).
+- **Excel**: new column Konvoi ("konvoi 2/3"). A second photo of an item has its column after the fixed ones ("Foto Plat
+  Nomor Kendaraan 2"), only when one is there.
+- **Sending**: Chrome shares at most 10 files at a time, so more photos go in parts ("Kirim foto 1–10 dari 12"), the caption
+  with the first. Every report is like that now. It is marked as sent after the last part.
+
+**Upload v77** (contains v76), on top of v75: index.html, sw.js, styles.css, js/app.js, js/backup.js, js/camera.js, js/db.js,
+js/options.js, js/photo.js, js/seal.js, js/sec-caption.js, js/sec-records.js, js/sheets.js (13 files). Stress scenarios 33–35.

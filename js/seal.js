@@ -10,6 +10,9 @@
  * the picture does not change the code, so the edit shows up as a disagreement
  * between the picture and the register.
  *
+ * A Security Officer's photo (v76) is hashed as the app kept it, without its text: the report is filled in after the
+ * photo, so the seal is made again at Simpan and the camera's own file is gone by then.
+ *
  * It is NOT a signature: the phone holds no secret. It detects a photograph
  * altered after the app wrote it; forging a fresh report end to end needs a
  * server, and there is none.
