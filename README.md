@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v73`)
-- `BUILD` in `js/app.js` (now `v73`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v74`)
+- `BUILD` in `js/app.js` (now `v74`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v73 · cache v73`; if the two differ, the new version downloaded but the app
+`kode v74 · cache v74`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1294,3 +1294,20 @@ The Akhir Shift form's hint says the KM akhir photo is required.
 - The seal of a gallery photo has the fact `GALERI` at the end.
 
 **Upload v73**: index.html, sw.js, js/app.js, js/options.js, js/exif.js on top of v72. Stress scenario 27 is new.
+
+## v74 (2026-12-16) — a camera inside the app, for phones short of memory
+
+A Patrol phone showed Chrome's "Tidak dapat menyelesaikan operasi sebelumnya karena sisa memori sedikit": Android ended
+Chrome while the phone's camera app was open. The form came back (v67), the new picture did not, and with photos required
+such a phone cannot send.
+
+- `js/camera.js`: "Kamera di aplikasi" beside the normal button (an icon on the named slots). Live view, flash where the
+  phone offers it, Ulangi / Pakai foto, Android's Back closes it. One 1600 px frame, so no full-size photo in memory. It
+  can only be taken now: a camera photo like any other, same stamp and seal.
+- Only on a phone where it happened: the mark `kameraKeluar` (backup.js store) is set when the camera app opens and
+  cleared when the app is back; still there at the next start = it ended there. Also any earlier crash note
+  "saat kamera". Then it stays on that phone (pref `inAppCamera`).
+- By hand: open the app's address once with `?kamera=1` (on) or `?kamera=0` (off).
+- The crash note in localStorage reaches the disk seconds late, so it cannot be the only sign (found by scenario 28).
+
+**Upload v74**: index.html, styles.css, sw.js, js/app.js and the NEW js/camera.js on top of v73. Stress scenarios 28, 29.

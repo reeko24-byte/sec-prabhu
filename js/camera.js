@@ -1,0 +1,165 @@
+/* A camera inside the app (v74, Billy 2026-12-16).
+ *
+ * The normal camera button hands over to the phone's own camera app. On a phone short of memory Android ends Chrome
+ * while that app is open ("Tidak dapat menyelesaikan operasi sebelumnya karena sisa memori sedikit") and the picture
+ * is lost -- and since photos are required, such a phone could send nothing. Here Chrome stays on the screen, so it is
+ * the last thing Android ends. Offered only where that has happened (app.js, inAppCamera).
+ *
+ * The picture is one frame of the live view, at the size photo.js stores anyway (1600 px): no full-size photo is ever
+ * held in memory. It can only be taken now, so it is a camera photo like any other.
+ *
+ * SA.camera.open(name) resolves to a JPEG File, or null when closed without one. One at a time.
+ */
+(function (SA) {
+
+  var MAX = 1600;
+  var $ = function (id) { return document.getElementById(id); };
+
+  var done = null;          // resolves the open() under way
+  var stream = null;
+  var turn = 0;             // a camera that answers after it was closed belongs to an older turn
+  var shot = null;          // { canvas, at } while the picture is being judged
+  var torch = false;
+  var ownBack = false;      // the history step back is ours, not the person's
+
+  function supported() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
+
+  function stop() {
+    turn += 1;
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+    torch = false;
+    $('cam-video').srcObject = null;
+  }
+
+  function face(name) {
+    ['live', 'review', 'error'].forEach(function (f) { $('cam-' + f).classList.toggle('hidden', f !== name); });
+    $('cam-video').classList.toggle('hidden', name !== 'live');
+    $('cam-shot').classList.toggle('hidden', name !== 'review');
+  }
+
+  function reason(error) {
+    var name = (error && error.name) || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return 'Izin kamera ditolak. Buka Chrome → titik tiga → Setelan → Setelan situs → Kamera, izinkan situs ini, lalu coba lagi.';
+    }
+    if (name === 'NotReadableError' || name === 'AbortError') {
+      return 'Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu coba lagi.';
+    }
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'Kamera tidak ditemukan di HP ini.';
+    return 'Kamera gagal dibuka' + (name ? ' (' + name + ')' : '') + '. Coba lagi.';
+  }
+
+  function start() {
+    stop();
+    var mine = turn;
+    face('live');
+    $('cam-shoot').disabled = true;
+    $('cam-torch').classList.add('hidden');
+    navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } })
+      .then(function (got) {
+        if (mine !== turn) { got.getTracks().forEach(function (t) { t.stop(); }); return null; }
+        stream = got;
+        var track = got.getVideoTracks()[0];
+        // Taken away by the phone (a call, another app)
+        track.onended = function () { if (mine === turn && !shot) fail({ name: 'NotReadableError' }); };
+        var can = track.getCapabilities ? track.getCapabilities() : {};
+        $('cam-torch').classList.toggle('hidden', !can.torch);
+        $('cam-torch').setAttribute('aria-pressed', 'false');
+        var video = $('cam-video');
+        video.srcObject = got;
+        return video.play().then(function () { if (mine === turn) $('cam-shoot').disabled = !video.videoWidth; });
+      }).catch(function (error) { if (mine === turn) fail(error); });
+  }
+
+  function fail(error) {
+    stop();
+    $('cam-why').textContent = reason(error);
+    face('error');
+    $('cam-retry').focus();
+  }
+
+  function shoot() {
+    var video = $('cam-video');
+    if (!stream || !video.videoWidth || $('cam-shoot').disabled) return;
+    var scale = Math.min(1, MAX / Math.max(video.videoWidth, video.videoHeight));
+    var canvas = $('cam-shot');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    shot = { at: Date.now() };
+    stop();                       // nothing held while the picture is judged
+    face('review');
+    $('cam-use').disabled = false;
+    $('cam-use').focus();
+  }
+
+  function use() {
+    if (!shot || $('cam-use').disabled) return;
+    $('cam-use').disabled = true;
+    var at = shot.at;
+    $('cam-shot').toBlob(function (blob) {
+      close(blob ? new File([blob], 'kamera.jpg', { type: 'image/jpeg', lastModified: at }) : null);
+    }, 'image/jpeg', 0.92);
+  }
+
+  function close(file, byBack) {
+    if (!done) return;
+    var finish = done;
+    done = null;
+    shot = null;
+    stop();
+    $('cam-shot').width = $('cam-shot').height = 0;
+    $('cam').classList.add('hidden');
+    document.documentElement.classList.remove('cam-open');
+    if (!byBack && history.state && history.state.camera) { ownBack = true; history.back(); }
+    finish(file || null);
+  }
+
+  function wire() {
+    $('cam-shoot').addEventListener('click', shoot);
+    $('cam-close').addEventListener('click', function () { close(null); });
+    $('cam-again').addEventListener('click', function () { shot = null; start(); });
+    $('cam-retry').addEventListener('click', start);
+    $('cam-use').addEventListener('click', use);
+    $('cam-torch').addEventListener('click', function () {
+      var track = stream && stream.getVideoTracks()[0];
+      if (!track) return;
+      var want = !torch;
+      track.applyConstraints({ advanced: [{ torch: want }] }).then(function () {
+        torch = want;
+        $('cam-torch').setAttribute('aria-pressed', String(want));
+      }).catch(function () { $('cam-torch').classList.add('hidden'); });
+    });
+    // Android's Back closes the camera, not the app
+    window.addEventListener('popstate', function () {
+      if (ownBack) { ownBack = false; return; }
+      close(null, true);
+    });
+    document.addEventListener('keydown', function (e) { if (done && e.key === 'Escape') close(null); });
+    // Off while the app is in the background; back on when it returns
+    document.addEventListener('visibilitychange', function () {
+      if (!done || shot || !$('cam-error').classList.contains('hidden')) return;
+      if (document.hidden) stop(); else start();
+    });
+  }
+  var wired = false;
+
+  SA.camera = {
+    supported: supported,
+
+    open: function (name) {
+      if (done || !supported()) return Promise.resolve(null);
+      if (!wired) { wire(); wired = true; }
+      $('cam-name').textContent = name || 'Ambil foto';
+      shot = null;
+      $('cam').classList.remove('hidden');
+      document.documentElement.classList.add('cam-open');
+      history.pushState({ camera: true }, '');
+      return new Promise(function (resolve) { done = resolve; start(); });
+    }
+  };
+}(window.SA));

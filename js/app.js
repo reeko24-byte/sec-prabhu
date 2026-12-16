@@ -2737,6 +2737,7 @@
       $('photo-buttons').className = gallery ? 'two-up' : 'one-up';
       $('take-photo-text').textContent = gallery ? 'Kamera' : 'Ambil foto dengan kamera';
       $('pick-gallery').classList.toggle('hidden', !gallery);
+      showInApp();
 
       FORMS[kind][1]();
       renderFindingFields();
@@ -3648,6 +3649,7 @@
       // Camera only from SA.RULES_FROM (rekonsiliasi 10 Dec 2026), but for SA.galleryOn
       var ways = [['camera-input', 'i-camera', 'Ambil foto ' + name]];
       if (SA.galleryOn(state.draft)) ways.push(['gallery-input', 'i-image', 'Pilih ' + name + ' dari galeri']);
+      if (inAppCamera) ways.push(['', 'i-phone-camera', 'Ambil foto ' + name + ' dengan kamera di aplikasi']);
       ways.forEach(function (a) {
         var button = document.createElement('button');
         button.type = 'button';
@@ -3657,12 +3659,76 @@
         button.addEventListener('click', function () {
           pendingSlot = slot;
           saveForm(true);
-          $(a[0]).click();
+          if (a[0] === 'camera-input') openPhoneCamera();
+          else if (a[0]) $(a[0]).click();
+          else shootInApp(name);
         });
         actions.appendChild(button);
       });
       row.appendChild(actions);
       box.appendChild(row);
+    });
+    if (inAppCamera) {
+      var hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = IN_APP_HINT + ' (ikon HP).';
+      box.appendChild(hint);
+    }
+  }
+
+  /* The camera inside the app (v74, camera.js): only on a phone that has ended the app while its own camera was in
+     front, where the picture is lost. ?kamera=1 in the address turns it on by hand, ?kamera=0 off again. */
+  var inAppCamera = false;
+  var IN_APP_HINT = 'HP ini pernah menutup aplikasi saat kamera dibuka. Kalau fotonya hilang, pakai "Kamera di aplikasi"';
+
+  /* A mark while the phone's camera app is in front, gone when this app is back. Found at the next start: it ended
+     there. In the second copy's store, as the form is: localStorage (the crash note) reaches the disk seconds late,
+     and Android may end the app before that. */
+  var CAMERA_OUT = 'kameraKeluar';
+  var cameraOut = false;
+  function openPhoneCamera() {
+    cameraOut = true;
+    SA.backup.putNote(CAMERA_OUT, { at: Date.now() }).catch(function () {});
+    $('camera-input').click();
+  }
+  function cameraBack() {
+    if (!cameraOut) return;
+    cameraOut = false;
+    SA.backup.dropNote(CAMERA_OUT).catch(function () {});
+  }
+  $('camera-input').addEventListener('change', cameraBack);
+  $('camera-input').addEventListener('cancel', cameraBack);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) cameraBack(); });
+
+  function checkInApp() {
+    var asked = /[?&]kamera=([01])/.exec(location.search);
+    return (cameraOut ? Promise.resolve(null) : SA.backup.getNote(CAMERA_OUT)).then(function (died) {
+      if (!died) return null;
+      SA.backup.dropNote(CAMERA_OUT).catch(function () {});
+      return SA.db.getPref('inAppCamera', null).then(function (was) {
+        return was === null ? SA.db.setPref('inAppCamera', true) : null;      // turned off by hand stays off
+      });
+    }).then(function () { return asked ? SA.db.setPref('inAppCamera', asked[1] === '1') : null; }).catch(function () {})
+      .then(function () { return Promise.all([SA.db.getPref('inAppCamera', null), SA.db.getPref('crashLog', [])]); })
+      .then(function (got) {
+        inAppCamera = SA.camera.supported() && (got[0] === null ?
+          (got[1] || []).some(function (c) { return c.hidden && c.screen === 'report'; }) : got[0]);
+        if (!state.draft) return;
+        showInApp();
+        if (usesSlots(state.draft)) renderSlots();
+      }).catch(function () {});
+  }
+
+  function showInApp() {
+    $('take-inapp').classList.toggle('hidden', !inAppCamera);
+    $('inapp-hint').classList.toggle('hidden', !inAppCamera);
+    $('inapp-hint').textContent = IN_APP_HINT + '.';
+  }
+
+  function shootInApp(name) {
+    var draft = state.draft;
+    SA.camera.open(name).then(function (file) {
+      if (file && state.draft === draft) addPhotos([file], 'camera');
     });
   }
 
@@ -4152,6 +4218,7 @@
       : 'wajib min. ' + rule.required + ' · disarankan ' + rule.min + '–' + rule.max;
     $('take-photo').disabled = full || missing.length > 0;
     $('pick-gallery').disabled = full || missing.length > 0;
+    $('take-inapp').disabled = full || missing.length > 0;
     $('photo-blocker').textContent = full
       ? 'Sudah ' + rule.cap + ' foto — batas maksimum.'
       : missing.length ? 'Isi dulu: ' + missing.join(', ') + '.' : '';
@@ -4205,7 +4272,12 @@
   $('take-photo').addEventListener('click', function () {
     if (this.disabled) return;
     saveForm(true);          // the camera is where Android most often ends the app
-    $('camera-input').click();
+    openPhoneCamera();
+  });
+  $('take-inapp').addEventListener('click', function () {
+    if (this.disabled) return;
+    saveForm(true);
+    shootInApp('Ambil foto');
   });
   $('pick-gallery').addEventListener('click', function () {
     if (this.disabled) return;
@@ -5353,7 +5425,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v73';
+  var BUILD = 'v74';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 
@@ -5599,7 +5671,7 @@
       return reopenForm().then(function (opened) { if (!opened) goMain(); });
     }).then(function () {
       if (recovered) toast(recovered + ' laporan dipulihkan dari cadangan di HP.');
-      ensureDataSince().then(collectCrashes).then(refreshWhere);   // also prints the version line
+      ensureDataSince().then(collectCrashes).then(checkInApp).then(refreshWhere);   // also prints the version line
       // Reports without a second copy get one (the update to v67); old copies go
       // The settings too: the shift running since before the update has no copy yet
       ['team', 'dataSince', 'deleteLog', 'patrolAreas'].concat(Object.keys(MODULES).map(function (team) {

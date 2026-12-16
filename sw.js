@@ -15,7 +15,7 @@
    BYTES of this file, and only the new worker re-caches everything else.
    Upload twenty changed files with this line untouched and every phone that
    already has the app keeps the old ones, silently. */
-var CACHE_VERSION = 'superapp-laporan-v73';
+var CACHE_VERSION = 'superapp-laporan-v74';
 
 var SHELL = [
   './',
@@ -29,6 +29,7 @@ var SHELL = [
   './js/backup.js',
   './js/geo.js',
   './js/photo.js',
+  './js/camera.js',
   './js/xlsx.js',
   './js/wt-options.js',
   './js/patrol-options.js',

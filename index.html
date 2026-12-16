@@ -39,6 +39,8 @@
     <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
     <symbol id="i-clipboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 14l2 2 4-4"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-phone-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><circle cx="12" cy="11" r="3.2"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
@@ -1187,6 +1189,9 @@
       <button id="take-photo" class="secondary"><svg width="20" height="20" aria-hidden="true"><use href="#i-camera"/></svg><span id="take-photo-text">Ambil foto dengan kamera</span></button>
       <button id="pick-gallery" class="secondary hidden"><svg width="20" height="20" aria-hidden="true"><use href="#i-image"/></svg>Galeri</button>
     </div>
+    <!-- v74: only on a phone that ended the app while its camera was open (camera.js) -->
+    <button id="take-inapp" class="secondary hidden"><svg width="20" height="20" aria-hidden="true"><use href="#i-phone-camera"/></svg>Kamera di aplikasi</button>
+    <p id="inapp-hint" class="hint hidden"></p>
     <p id="photo-blocker" class="hint"></p>
     </div>
     <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
@@ -1305,6 +1310,31 @@
   </div>
 </section>
 
+<!-- The camera inside the app (v74, js/camera.js) -->
+<div id="cam" class="cam hidden" role="dialog" aria-modal="true" aria-labelledby="cam-name">
+  <div class="cam-top">
+    <button id="cam-close" type="button">Batal</button>
+    <b id="cam-name">Ambil foto</b>
+    <button id="cam-torch" type="button" class="hidden" aria-pressed="false" aria-label="Lampu"><svg width="24" height="24" aria-hidden="true"><use href="#i-bolt"/></svg></button>
+  </div>
+  <div class="cam-view">
+    <video id="cam-video" playsinline muted></video>
+    <canvas id="cam-shot" class="hidden"></canvas>
+    <div id="cam-error" class="cam-error hidden">
+      <p id="cam-why" role="alert"></p>
+      <button id="cam-retry" type="button" class="primary">Coba lagi</button>
+    </div>
+  </div>
+  <div id="cam-live" class="cam-bar">
+    <button id="cam-shoot" type="button" class="cam-shoot" aria-label="Ambil foto"></button>
+    <small>Pegang HP tegak</small>
+  </div>
+  <div id="cam-review" class="cam-bar cam-two hidden">
+    <button id="cam-again" type="button" class="secondary">Ulangi</button>
+    <button id="cam-use" type="button" class="primary">Pakai foto</button>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="js/options.js"></script>
@@ -1314,6 +1344,7 @@
 <script src="js/backup.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/photo.js"></script>
+<script src="js/camera.js"></script>
 <script src="js/xlsx.js"></script>
 <script src="js/wt-options.js"></script>
 <script src="js/patrol-options.js"></script>
