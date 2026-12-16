@@ -2732,8 +2732,8 @@
       // Access control and the WT KP report have named photo slots.
       $('r-photos-generic').classList.toggle('hidden', usesSlots(state.draft));
       $('r-wt-slots-box').classList.toggle('hidden', !usesSlots(state.draft));
-      // Before SA.RULES_FROM the gallery is still there, beside the camera
-      var gallery = !SA.rulesOn(state.draft);
+      // Beside the camera, for the reports that may use it
+      var gallery = SA.galleryOn(state.draft);
       $('photo-buttons').className = gallery ? 'two-up' : 'one-up';
       $('take-photo-text').textContent = gallery ? 'Kamera' : 'Ambil foto dengan kamera';
       $('pick-gallery').classList.toggle('hidden', !gallery);
@@ -3259,14 +3259,15 @@
     showScreening();
   }
 
-  /** Employees are a headcount; guests and partners are named, and say why they come in. */
+  /** Employees are a headcount; guests and partners are named. */
   function namesNeeded(d) { return d.category === 'Tamu' || d.category === 'Mitra'; }
+  /** Why they come in: only a guest must say. A User or Mitra works there, the same answer every day (Billy, v73). */
+  function purposeNeeded(d) { return d.category === 'Tamu' && d.direction === 'Masuk'; }
 
   function showScreening() {
     var d = state.draft;
     $('r-b-names-label').textContent = 'Nama — satu per baris' + (d.category === 'User' ? ' (opsional)' : '');
-    $('r-b-company-label').textContent = 'Perusahaan / asal' + (d.category === 'Mitra' ? '' : ' (opsional)');
-    $('r-b-purpose-label').textContent = 'Keperluan' + (d.category === 'User' ? ' (opsional)' : '');
+    $('r-b-purpose-label').textContent = 'Keperluan' + (d.category === 'Tamu' ? '' : ' (opsional)');
     $('r-b-in').classList.toggle('hidden', d.direction === 'Keluar');
     $('r-body-finding-field').classList.toggle('hidden', d.bodyResult !== 'found');
   }
@@ -3636,17 +3637,17 @@
       var b = document.createElement('b');
       b.textContent = (slot + 1) + '. ' + name;
       var small = document.createElement('small');
-      small.textContent = photo ? '✓ ' + photo.takenAt.slice(11, 16) +
-        (photo.source === 'gallery' ? ' · galeri' : '') : 'Belum ada foto';
+      small.textContent = photo ? '✓ ' + [photo.takenAt.slice(11, 16),
+        photo.source === 'gallery' ? 'galeri' : ''].filter(Boolean).join(' · ') : 'Belum ada foto';
       text.appendChild(b);
       text.appendChild(small);
       row.appendChild(text);
 
       var actions = document.createElement('span');
       actions.className = 's-actions';
-      // Camera only from SA.RULES_FROM (rekonsiliasi 10 Dec 2026): no picture from the gallery
+      // Camera only from SA.RULES_FROM (rekonsiliasi 10 Dec 2026), but for SA.galleryOn
       var ways = [['camera-input', 'i-camera', 'Ambil foto ' + name]];
-      if (!SA.rulesOn(state.draft)) ways.push(['gallery-input', 'i-image', 'Pilih ' + name + ' dari galeri']);
+      if (SA.galleryOn(state.draft)) ways.push(['gallery-input', 'i-image', 'Pilih ' + name + ' dari galeri']);
       ways.forEach(function (a) {
         var button = document.createElement('button');
         button.type = 'button';
@@ -3832,8 +3833,7 @@
       var named = SA.secRecords.lines(draft.names).length;
       if (namesNeeded(draft) && !named) missing.push('nama');
       if (named > Number(draft.people)) missing.push('jumlah orang (kurang dari ' + named + ' nama)');
-      if (draft.category === 'Mitra' && !String(draft.company).trim()) missing.push('perusahaan');
-      if (namesNeeded(draft) && draft.direction === 'Masuk' && !String(draft.purpose).trim()) missing.push('keperluan');
+      if (purposeNeeded(draft) && !String(draft.purpose).trim()) missing.push('keperluan');
     }
     if (draft.kind === 'vehicle') {
       if (!String(draft.driver).trim()) missing.push('nama pengemudi');
@@ -4208,7 +4208,9 @@
     $('camera-input').click();
   });
   $('pick-gallery').addEventListener('click', function () {
-    if (!this.disabled) $('gallery-input').click();
+    if (this.disabled) return;
+    saveForm(true);
+    $('gallery-input').click();
   });
 
   function addressFor(latitude, longitude) {
@@ -4233,7 +4235,7 @@
   $('gallery-input').addEventListener('change', function () {
     var files = Array.prototype.slice.call(this.files || []);
     this.value = '';
-    if (files.length && state.draft && !SA.rulesOn(state.draft)) addPhotos(files, 'gallery');
+    if (files.length && state.draft && SA.galleryOn(state.draft)) addPhotos(files, 'gallery');
   });
 
   /* One at a time: several full-size decodes at once is how a mid-range phone
@@ -4290,21 +4292,23 @@
       if (!fromGallery && SA.rulesOn(draft)) {
         var made = (exif && exif.takenAt) || (file.lastModified ? new Date(file.lastModified) : null);
         if (made && Date.now() - made.getTime() > PHOTO_MAX_AGE) {
-          throw new Error('Foto ini diambil pukul ' + hhmm(made) + ', bukan sekarang. Ambil foto baru langsung ' +
-            'dengan kamera — foto dari galeri tidak diterima.');
+          throw new Error('Foto ini diambil pukul ' + hhmm(made) + ', bukan sekarang. ' + (SA.galleryOn(draft)
+            ? 'Untuk foto yang sudah ada, pakai tombol Galeri.'
+            : 'Ambil foto baru langsung dengan kamera — foto dari galeri tidak diterima.'));
         }
       }
       var fix = null;
       var captured;
       if (fromGallery) {
-        // Never the phone's current place or clock on a gallery picture.
+        /* Never the phone's current place or clock on a gallery picture. Nor the file's date (v73): WhatsApp
+           strips the photo's own time, and the file's is when it was saved. No time of its own: none printed. */
         if (exif && exif.latitude != null) fix = { latitude: exif.latitude, longitude: exif.longitude };
-        captured = (exif && exif.takenAt) || (file.lastModified ? new Date(file.lastModified) : new Date());
+        captured = (exif && exif.takenAt) || null;
       } else {
         if (state.gps.state === 'ok') fix = { latitude: state.gps.latitude, longitude: state.gps.longitude };
         captured = new Date();
       }
-      var timestamp = SA.timestampOf(captured);
+      var timestamp = captured ? SA.timestampOf(captured) : '';
 
       return (fix ? addressFor(fix.latitude, fix.longitude) : Promise.resolve(null)).then(function (address) {
         if (address) state.lastAddress = address;
@@ -4313,11 +4317,13 @@
         // Which of the three access-control photos this is: stamped and sealed.
         var subject = slot != null ? slotNames(draft)[slot] || '' : '';
         if (subject) facts.push(subject);
+        if (fromGallery) facts.push('GALERI');
 
         return SA.seal.compute(file, facts).then(function (seal) {
           var lines = module.stamp(draft).concat([
             subject ? 'Foto: ' + subject : '',
-            timestamp,
+            !fromGallery ? timestamp
+              : timestamp ? timestamp + ' · Dari galeri' : 'Dari galeri, waktu foto tidak diketahui',
             fix ? 'Lat: ' + fix.latitude.toFixed(6) + ', Long: ' + fix.longitude.toFixed(6) : '',
             SA.geo.addressText(address)
           ]);
@@ -4376,7 +4382,7 @@
       if (photo.source === 'gallery') {
         var tag = document.createElement('span');
         tag.className = 'shot-tag';
-        tag.textContent = photo.latitude == null ? 'galeri · tanpa GPS' : 'galeri';
+        tag.textContent = !photo.takenAt ? 'galeri · tanpa waktu' : photo.latitude == null ? 'galeri · tanpa GPS' : 'galeri';
         cell.appendChild(tag);
       }
       var remove = document.createElement('button');
@@ -5347,7 +5353,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v72';
+  var BUILD = 'v73';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 

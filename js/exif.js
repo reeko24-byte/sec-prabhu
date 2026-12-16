@@ -167,7 +167,7 @@
   /** Exif writes "2026:08:15 12:49:34" — not a format Date parses. */
   function toDate(text) {
     var parts = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(text || '');
-    if (!parts) return null;
+    if (!parts || +parts[1] < 2000) return null;         // "0000:00:00 00:00:00": a camera without a clock
     var date = new Date(+parts[1], +parts[2] - 1, +parts[3], +parts[4], +parts[5], +parts[6]);
     return isNaN(date.getTime()) ? null : date;
   }

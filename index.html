@@ -706,12 +706,12 @@
       </label>
       <p class="hint">Rombongan cukup satu laporan, asal arahnya sama. Jangan tulis nomor KTP.</p>
       <label class="field">
-        <span id="r-b-company-label">Perusahaan / asal (opsional)</span>
+        <span>Perusahaan / asal (opsional)</span>
         <input id="r-b-company" type="text" autocomplete="off">
       </label>
       <div id="r-b-in">
         <label class="field">
-          <span id="r-b-purpose-label">Keperluan</span>
+          <span id="r-b-purpose-label">Keperluan (opsional)</span>
           <input id="r-b-purpose" type="text" autocomplete="off" placeholder="mis. Perbaikan pompa…">
         </label>
         <label class="field">
@@ -1182,7 +1182,7 @@
     </div>
     <div id="photo-strip" class="strip"></div>
     <p id="photo-warn" class="warn hidden"></p>
-    <!-- v66: Galeri only for a report dated before SA.RULES_FROM -->
+    <!-- Galeri only where SA.galleryOn says so (v73: Security Perkantoran and Manajemen) -->
     <div id="photo-buttons" class="one-up">
       <button id="take-photo" class="secondary"><svg width="20" height="20" aria-hidden="true"><use href="#i-camera"/></svg><span id="take-photo-text">Ambil foto dengan kamera</span></button>
       <button id="pick-gallery" class="secondary hidden"><svg width="20" height="20" aria-hidden="true"><use href="#i-image"/></svg>Galeri</button>

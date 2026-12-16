@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v72`)
-- `BUILD` in `js/app.js` (now `v72`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v73`)
+- `BUILD` in `js/app.js` (now `v73`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v72 · cache v72`; if the two differ, the new version downloaded but the app
+`kode v73 · cache v73`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1281,3 +1281,16 @@ did; so the three main reports are all locked. "Tandai" for an hour a partner se
 The Akhir Shift form's hint says the KM akhir photo is required.
 
 **Upload v72**: index.html, sw.js, js/app.js on top of v71. Stress scenario 26 is new.
+
+## v73 (2026-12-16) — the gallery back for Security Perkantoran and Manajemen
+
+- `SA.galleryOn(draft)` in js/options.js: Galeri beside Kamera on every report of teams `office` and `mgmt` (both write
+  after the work is done). Every other team stays camera only, also Security's Giat / MWT / Visit, which shares the form.
+- A gallery photo is stamped with its own EXIF time and place, plus "Dari galeri". Without a time of its own (WhatsApp
+  strips it) the stamp says "Dari galeri, waktu foto tidak diketahui" and Waktu Foto in the Excel is empty. The file's
+  date is no longer used: that is when the picture was saved to the phone.
+- Screening Personil: Perusahaan is optional for everyone, Keperluan for User and Mitra (they work there). A Tamu coming
+  in still says why. An empty one has no line in the caption.
+- The seal of a gallery photo has the fact `GALERI` at the end.
+
+**Upload v73**: index.html, sw.js, js/app.js, js/options.js, js/exif.js on top of v72. Stress scenario 27 is new.
