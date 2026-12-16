@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v77`)
-- `BUILD` in `js/app.js` (now `v77`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v78`)
+- `BUILD` in `js/app.js` (now `v78`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v77 · cache v77`; if the two differ, the new version downloaded but the app
+`kode v78 · cache v78`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1367,3 +1367,10 @@ js/seal.js, js/sheets.js on top of v75. Stress scenarios 30, 31 and 32 are new.
 
 **Upload v77** (contains v76), on top of v75: index.html, sw.js, styles.css, js/app.js, js/backup.js, js/camera.js, js/db.js,
 js/options.js, js/photo.js, js/seal.js, js/sec-caption.js, js/sec-records.js, js/sheets.js (13 files). Stress scenarios 33–35.
+
+## v78 (2026-12-16) — Patrol 7 in its crew's order
+
+- From shifts dated 2026-12-17: KP 16+500 (titik rawan) is the second point, before SBV 003 and Tie In Sintong GS. The list
+  of the crew, passed on by Billy. A shift dated before keeps the old order (`checkpointLists` in patrol-options.js).
+
+**Upload v78**, on top of v77: sw.js, js/app.js, js/patrol-options.js.

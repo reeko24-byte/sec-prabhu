@@ -169,7 +169,7 @@
 
     /* A patrol's whole list replaced, for shifts dated `since` and after; a shift before keeps the list above.
        Order: the crews' own. PATROL 5 and 6 from the North (Billy, 2026-12-16; Patrol 6 without its titik rawan
-       and four control boxes; 7 and 8 agreed with the lists above). PATROL 2 from the times of 41 shifts of 1-14
+       and four control boxes; 8 agreed with the list above). PATROL 7 from its crew (Billy, 2026-12-16): KP 16+500 is second. PATROL 2 from the times of 41 shifts of 1-14
        December: both 04-SBV-001 come before KP 17+500; Patrols 1, 3 and 4 already drive the order above. */
     checkpointLists: [
       { unit: 'PATROL 2', since: '2026-12-16', points: [
@@ -222,6 +222,21 @@
         'Control Box KP 8+200 Segment 9',
         'Control Box KP 10+000 Segment 9',
         'Pig Receiver Jembatan Seroja Segment 9'
+      ] },
+      { unit: 'PATROL 7', since: '2026-12-17', points: [             // v78: KP 16+500 before SBV 003
+        'Manggala Booster Segment 7',
+        rawan('KP 16+500 Segment 7 Banjar 12'),
+        'SBV 003 Simpang Mayat Segment 7',
+        'Tie In Sintong GS Segment 7',
+        'Control Box KP 19+000 Segment 7',
+        'Control Box KP 19+500 Segment 7',
+        'SBV 004 Jembatan Ujung Tanjong Segment 7',
+        'SBV 005 Sesudah Jembatan Ujung Tanjong Segment 7',
+        'Tie In Simpang Rantau Bais GS Segment 7',
+        'Control Box KP 39+700 Segment 7',
+        'SBV 006 Simpang Batang GS Segment 7',
+        'Tie In Simpang Batang GS Segment 7',
+        'Batang Station Segment 7'
       ] }
     ],
 
