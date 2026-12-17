@@ -1263,7 +1263,19 @@
     <span class="who" id="list-title"></span>
   </header>
   <div class="pad">
+    <!-- One month at a time, and several reports deleted at once (v79). -->
+    <div id="list-tools" class="list-tools hidden">
+      <div><label for="list-month">Bulan</label><select id="list-month"></select></div>
+      <button id="list-pick" class="secondary" type="button" aria-pressed="false">Pilih</button>
+    </div>
+    <div id="list-picking" class="list-picking hidden">
+      <button id="list-all" class="secondary" type="button">Pilih semua</button>
+      <p id="list-note" class="hint"></p>
+    </div>
     <div id="list-body" class="list"></div>
+    <div id="list-bar" class="list-bar hidden">
+      <button id="list-delete" class="primary" type="button" disabled>Hapus</button>
+    </div>
   </div>
 </section>
 

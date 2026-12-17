@@ -838,7 +838,7 @@
         '. Buat lagi?')) return;
     openReport('office');
   });
-  $('o-view-list').addEventListener('click', function () { renderList(); show('list'); });
+  $('o-view-list').addEventListener('click', function () { openList(); });
   $('o-go-export').addEventListener('click', openExport);
 
   /* ── Security Perkantoran: the report, kept until Simpan ────────────── */
@@ -1195,7 +1195,7 @@
     openReport('giat');
   });
   $('go-event').addEventListener('click', function () { openReport('event'); });
-  $('m-view-list').addEventListener('click', function () { renderList(); show('list'); });
+  $('m-view-list').addEventListener('click', function () { openList(); });
   $('m-go-export').addEventListener('click', openExport);
 
   /* ── Manajemen: the two reports, kept on the phone until Simpan ──────── */
@@ -5295,9 +5295,9 @@
 
   /* ── List ───────────────────────────────────────────────────────────── */
 
-  $('view-list').addEventListener('click', function () { renderList(); show('list'); });
-  $('wt-view-list').addEventListener('click', function () { renderList(); show('list'); });
-  $('p-view-list').addEventListener('click', function () { renderList(); show('list'); });
+  $('view-list').addEventListener('click', function () { openList(); });
+  $('wt-view-list').addEventListener('click', function () { openList(); });
+  $('p-view-list').addEventListener('click', function () { openList(); });
   $('list-back').addEventListener('click', function () { goMain(); });
 
   var listUrls = [];
@@ -5349,15 +5349,64 @@
     return card;
   }
 
+  /* Riwayat (v79): one month at a time, and several reports deleted at once. */
+  var listMonth = '';           // '2026-12'; '' = every month
+  var listPicking = false;
+  var listShown = [];           // the reports on the screen
+  var listPicked = {};          // { id: true }
+
+  function openList() {
+    listMonth = '';
+    listPicking = false;
+    renderList();
+    show('list');
+  }
+
+  function monthOf(record) { return String(record.date || '').slice(0, 7); }
+  function monthName(key) {
+    var name = BULAN[Number(key.slice(5, 7)) - 1];
+    return name ? name.charAt(0) + name.slice(1).toLowerCase() + ' ' + key.slice(0, 4) : 'Tanpa tanggal';
+  }
+
+  /* "Pilih semua" takes only what can go: in an Excel, not of the running shift, no finding still Open. The others
+     can be ticked one by one, and are named before they go. */
+  function safeToDelete(record) {
+    return !!record.exportedAt && !inShift(record, currentSession(), currentTeam()) && !keepOpen(record, new Date());
+  }
+
+  function fillMonths(records) {
+    var count = {};
+    records.forEach(function (r) { count[monthOf(r)] = (count[monthOf(r)] || 0) + 1; });
+    if (listMonth && !count[listMonth]) listMonth = '';
+    var select = $('list-month');
+    select.innerHTML = '';
+    [''].concat(Object.keys(count).sort().reverse()).forEach(function (key) {
+      var option = document.createElement('option');
+      option.value = key;
+      option.textContent = key ? monthName(key) + ' (' + count[key] + ')' : 'Semua bulan (' + records.length + ')';
+      select.appendChild(option);
+    });
+    select.value = listMonth;
+  }
+
   function renderList() {
-    listUrls.forEach(URL.revokeObjectURL);
-    listUrls = [];
-    SA.db.all().then(function (all) {
+    return SA.db.all().then(function (all) {
+      listUrls.forEach(URL.revokeObjectURL);
+      listUrls = [];
       var team = currentTeam();
       var records = all.filter(function (r) { return (r.team || 'security') === team; });
       var body = $('list-body');
       body.innerHTML = '';
+      fillMonths(records);
+      listShown = records.filter(function (r) { return !listMonth || monthOf(r) === listMonth; }).reverse();
+      listPicked = {};
+      if (!listShown.length) listPicking = false;
       $('list-title').textContent = records.length + ' laporan tersimpan';
+      $('list-tools').classList.toggle('hidden', !records.length);
+      $('list-pick').textContent = listPicking ? 'Batal' : 'Pilih';
+      $('list-pick').setAttribute('aria-pressed', String(listPicking));
+      $('list-picking').classList.toggle('hidden', !listPicking);
+      $('list-bar').classList.toggle('hidden', !listPicking);
       if (!records.length) {
         var empty = document.createElement('p');
         empty.className = 'empty';
@@ -5366,7 +5415,8 @@
         return;
       }
       // Tutup temuan moved to Laporan Kejadian (v41); Riwayat still shows the badge.
-      records.slice().reverse().forEach(function (record) {
+      listShown.forEach(function (record) {
+        if (listPicking) { body.appendChild(pickCard(record)); return; }
         body.appendChild(recordCard(record, [
           ['Kirim', 'link', function () { openSend(record); }],
           ['Hapus', 'danger-link', function () {
@@ -5382,8 +5432,92 @@
           }]
         ]));
       });
+      if (listPicking) updatePicked();
     });
   }
+
+  /** The same card with a tick box; the whole card is the target. */
+  function pickCard(record) {
+    var card = recordCard(record, []);
+    var label = document.createElement('label');
+    label.className = 'card pick';
+    var box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = record.id;
+    box.addEventListener('change', function () {
+      if (box.checked) listPicked[record.id] = true; else delete listPicked[record.id];
+      updatePicked();
+    });
+    label.appendChild(box);
+    while (card.firstChild) label.appendChild(card.firstChild);
+    label.removeChild(label.lastChild);                // the empty column of buttons
+    if (!record.exportedAt) label.querySelector('.badges').appendChild(badge('belum diexport', 'warn'));
+    return label;
+  }
+
+  function allSafePicked(safe) {
+    return safe.length > 0 && safe.every(function (r) { return listPicked[r.id]; });
+  }
+
+  function updatePicked() {
+    var n = Object.keys(listPicked).length;
+    var safe = listShown.filter(safeToDelete);
+    var left = listShown.length - safe.length;
+    $('list-all').disabled = !safe.length;
+    $('list-all').textContent = allSafePicked(safe) ? 'Kosongkan pilihan' : 'Pilih semua (' + safe.length + ')';
+    $('list-note').textContent = !left ? '' : left + ' laporan tidak ikut "Pilih semua": laporan shift ini, belum diexport, ' +
+      'atau temuan masih Open. Bisa dicentang satu per satu.';
+    $('list-delete').disabled = !n;
+    $('list-delete').textContent = n ? 'Hapus ' + n + ' laporan' : 'Pilih laporan dulu';
+  }
+
+  $('list-month').addEventListener('change', function () {
+    listMonth = this.value;
+    renderList();
+  });
+  $('list-pick').addEventListener('click', function () {
+    listPicking = !listPicking;
+    renderList();
+  });
+  $('list-all').addEventListener('click', function () {
+    var safe = listShown.filter(safeToDelete);
+    var clear = allSafePicked(safe);
+    listPicked = {};
+    if (!clear) safe.forEach(function (r) { listPicked[r.id] = true; });
+    Array.prototype.forEach.call($('list-body').querySelectorAll('input[type=checkbox]'), function (box) {
+      box.checked = !!listPicked[box.value];
+    });
+    updatePicked();
+  });
+
+  $('list-delete').addEventListener('click', function () {
+    var button = this;
+    var chosen = listShown.filter(function (r) { return listPicked[r.id]; });
+    if (!chosen.length || button.disabled) return;
+    var lost = chosen.filter(function (r) { return !r.exportedAt; }).length;
+    var running = chosen.filter(function (r) { return inShift(r, currentSession(), currentTeam()); }).length;
+    var open = chosen.filter(function (r) { return keepOpen(r, new Date()); }).length;
+    var what = chosen.length + ' laporan' + (listMonth ? ' ' + monthName(listMonth) : '');
+    var notes = [];
+    if (lost) notes.push(lost + ' BELUM ada di Excel: hilang dan tidak bisa diexport lagi.');
+    if (running) notes.push(running + ' dari shift yang sedang berjalan: tidak lagi masuk laporan shift.');
+    if (open) notes.push(open + ' temuan masih Open: tidak bisa ditutup lagi dari HP ini.');
+    if (!confirm((notes.length ? 'PERHATIAN\n\n' + notes.join('\n') + '\n\n' : '') + 'Hapus ' + what + ' dari HP ini?' +
+        (lost ? '' : '\n\nFile Excel yang sudah dikirim tidak berubah.'))) return;
+    if (lost && !confirm('Yakin? ' + lost + ' laporan yang belum diexport akan hilang dan tidak masuk rekap.')) return;
+    button.disabled = true;
+    button.textContent = 'Menghapus…';
+    logDeletion(chosen, 'Hapus dari Riwayat').then(function () {
+      return SA.db.removeMany(chosen.map(function (r) { return r.id; }));
+    }).then(function () {
+      state.built = null;
+      listPicking = false;
+      toast(chosen.length + ' laporan dihapus.');
+      refreshWhere();
+    }, function (error) {
+      toast('Gagal menghapus: ' + describe(error));
+    }).then(function () { return renderList(); }).then(function () { window.scrollTo(0, 0); });
+  });
 
   /* ── Laporan Kejadian: a new case, or one still Open ────────────────── */
 
@@ -5769,7 +5903,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v78';
+  var BUILD = 'v79';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 

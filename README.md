@@ -1374,3 +1374,14 @@ js/options.js, js/photo.js, js/seal.js, js/sec-caption.js, js/sec-records.js, js
   of the crew, passed on by Billy. A shift dated before keeps the old order (`checkpointLists` in patrol-options.js).
 
 **Upload v78**, on top of v77: sw.js, js/app.js, js/patrol-options.js.
+
+## v79 (2026-12-17) — Riwayat: one month at a time, and several reports deleted at once
+
+- **Bulan**: the list shows every month or one of them, with the number of reports in each (by the report's own date).
+- **Pilih**: the cards get a tick box; **Pilih semua** ticks what can safely go in the month shown, **Hapus n laporan** deletes it.
+- "Pilih semua" leaves out (`safeToDelete`): the running shift's reports, those not in an Excel yet, and findings still Open
+  (30 days, as in Export). They can be ticked by hand; the question then says what is lost, and asks twice when a report is
+  not in an Excel. Only the team on the screen. The second copy goes too; the deletions are in the data log.
+
+**Upload v79** (contains v78), on top of v77 or v78: sw.js, index.html, styles.css, js/app.js, js/patrol-options.js (5 files).
+Stress scenario 36.

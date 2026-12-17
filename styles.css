@@ -864,6 +864,21 @@ input:focus, select:focus, textarea:focus {
 .card-actions { display: flex; flex-direction: column; align-items: flex-end; }
 .card-actions .danger-link { width: auto; padding: 8px; margin: 0; }
 .card-actions .strong { font-weight: 800; }
+/* Riwayat (v79): the month, and several reports ticked to delete */
+.list-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; margin-bottom: 12px; }
+.list-tools select, .list-tools .secondary { margin: 0; height: 52px; min-height: 52px; }
+.list-tools .secondary { width: auto; min-width: 96px; }
+.list-picking { margin-bottom: 12px; }
+.list-picking .secondary { margin: 0; }
+.list-picking .hint { margin: 8px 0 0; }
+.list-picking .hint:empty { display: none; }
+.card.pick { cursor: pointer; margin: 0; font-weight: inherit; }
+.card.pick input { flex: 0 0 auto; width: 24px; height: 24px; margin: 0; accent-color: var(--red); }
+.card.pick:has(input:checked) { border-color: var(--red); background: var(--red-soft); }
+.list-bar { position: sticky; bottom: 0; margin-top: 12px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: var(--page); }
+.list-bar .primary { margin: 0; background: var(--red); color: #fff; }
+@media (prefers-color-scheme: dark) { .list-bar .primary { color: #1F0A08; } }
+.list-bar .primary:disabled { background: var(--surface-2); color: var(--ink-2); }
 /* Export: the handover report comes first (v41). */
 .gate {
   margin: 12px 0; padding: 12px; border-radius: var(--radius-sm);
@@ -893,7 +908,7 @@ input:focus, select:focus, textarea:focus {
 }
 .badge.ok { background: var(--leaf-soft); color: var(--leaf-ink); }
 .badge.flat { background: var(--surface-2); color: var(--ink-2); }
-.badge.warn { background: var(--amber-soft); color: var(--amber-ink); }
+.badge.warn { margin: 0; background: var(--amber-soft); color: var(--amber-ink); }
 
 /* Patrol checkpoints: one row per point, its state on the right. */
 .point-list {
