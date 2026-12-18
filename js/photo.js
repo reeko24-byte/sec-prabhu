@@ -69,9 +69,20 @@
     return canvas;
   }
 
+  /* Short of memory the browser gives null here, and no error (v80): tried once more, then said in plain words
+     instead of a picture that is not there. */
   function toBlob(canvas, quality) {
-    return new Promise(function (resolve) {
-      canvas.toBlob(function (blob) { resolve(blob); }, 'image/jpeg', quality);
+    function once() {
+      return new Promise(function (resolve) {
+        canvas.toBlob(function (blob) { resolve(blob); }, 'image/jpeg', quality);
+      });
+    }
+    return once().then(function (blob) {
+      if (blob) return blob;
+      return new Promise(function (resolve) { setTimeout(resolve, 400); }).then(once).then(function (again) {
+        if (!again) throw new Error('Memori HP penuh, foto tidak bisa diproses. Tutup aplikasi lain, lalu coba lagi');
+        return again;
+      });
     });
   }
 
@@ -355,10 +366,12 @@
         }).then(function (results) {
             var made = { blob: results[0], thumb: results[1], width: canvas.width, height: canvas.height };
             if (results[2]) made.clean = results[2];
-            // Give the pictures' memory back now, not whenever the browser gets to it: phones are short of it
-            canvas.width = canvas.height = thumbCanvas.width = thumbCanvas.height = 0;
+            free();
             return made;
-          });
+          }).catch(function (error) { free(); throw error; });
+
+        // Give the pictures' memory back now, not whenever the browser gets to it: phones are short of it
+        function free() { canvas.width = canvas.height = thumbCanvas.width = thumbCanvas.height = 0; }
       });
     },
 

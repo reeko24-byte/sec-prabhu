@@ -373,6 +373,7 @@
     /** `only`: not into the second copy (it comes from there). */
     setPref: function (key, value, only) {
       if (!only && COPIED.test(key)) SA.backup.putNote('pref:' + key, value);
+      if (COPIED.test(key)) SA.backup.tracePref(key, value);
       return tx(PREFS, 'readwrite', function (store) {
         store.put({ key: key, value: value });
       });

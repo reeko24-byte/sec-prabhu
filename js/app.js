@@ -71,6 +71,7 @@
       $('screen-' + screen).classList.toggle('active', screen === name);
     });
     if (name !== 'report') dropForm();
+    renderLate();
     noteAlive();
     window.scrollTo(0, 0);
   }
@@ -81,7 +82,8 @@
     element.textContent = message;
     element.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { element.classList.remove('show'); }, 2600);
+    // A long message (what went wrong) stays long enough to be read (v80)
+    toastTimer = setTimeout(function () { element.classList.remove('show'); }, Math.max(2600, String(message).length * 70));
   }
 
   function describe(error) {
@@ -1001,6 +1003,7 @@
   var formTimer = null;
   var formSig = '';
   var formStart = '';      // the form as it opened, to know whether anything was filled in
+  var formTextStart = '';  // the same, only what a person fills in (mayLeave)
   var formUid = '';        // the form this tab has written down, '' when none
 
   /** Every named part of the form on screen: what is typed in it and whether it is shown. */
@@ -1156,7 +1159,7 @@
   /* ── Manajemen: the day ─────────────────────────────────────────────── */
 
   var MGMT_SUBS = { giat: 'Supervisi hari ini, A sampai J',
-    event: 'MWT, visit atau giat lain · 5W1H' };
+    event: 'TBM, MWT, visit, housekeeping, giat lain · 5W1H' };
 
   function renderMgmtMain() {
     var s = state.sessions.mgmt;
@@ -2760,6 +2763,7 @@
       show('report');
       formSig = '';
       formStart = form && form.touched ? '' : JSON.stringify(state.draft);
+      formTextStart = form && form.touched ? '' : formText(state.draft);
       saveForm(true);
       if (form) toast('Laporan yang belum disimpan dibuka lagi. Periksa, lalu Simpan.');
     }).catch(function (error) {
@@ -2768,6 +2772,19 @@
       toast('Laporan tidak bisa dibuka: ' + describe(error));
       if (form || !document.querySelector('.screen.active')) goMain();
     });
+  }
+
+  /** What a person filled in, without what the app works out by itself. */
+  function formText(d) {
+    return JSON.stringify(Object.assign({}, d, { session: 0, checkLines: 0, incidentSummary: 0, gangguanSummary: 0,
+      points: 0, tours: 0, findingList: 0, restored: 0 }));
+  }
+  /** Leaving a form: asked when there is a photo -- or text: a Giat typed out and not photographed yet went without a
+      word (v80). */
+  function mayLeave(question) {
+    var photos = state.photos.some(function (p) { return p.source !== 'start'; }) || state.processing;
+    if (!photos && formText(state.draft) === formTextStart) return true;
+    return confirm(question + (photos ? ' foto dan isinya?' : ' isinya?'));
   }
 
   $('r-back').addEventListener('click', function () {
@@ -2779,16 +2796,14 @@
       goMain();
       return;
     }
-    if ((state.photos.length || state.processing) &&
-        !confirm('Laporan belum disimpan. Keluar dan buang fotonya?')) return;
+    if (!mayLeave('Laporan belum disimpan. Keluar dan buang')) return;
     redoStart = false;         // a redone KM awal given up: the next Mulai shift is an ordinary one
     if (GATE_KINDS.test(state.draft.kind)) openGate(); else goMain();
   });
 
   $('r-to-incident').addEventListener('click', function () {
     if (state.saving) return;
-    if ((state.photos.length || state.processing) &&
-        !confirm('Pengecekan ini belum disimpan. Pindah ke Laporan Kejadian?')) return;
+    if (!mayLeave('Pengecekan ini belum disimpan. Pindah ke Laporan Kejadian dan buang')) return;
     openReport('incident');
   });
 
@@ -4110,7 +4125,7 @@
       if (draft.mirror === S.MIRROR_NOT_DONE && (!draft.mirrorReason ||
           (draft.mirrorReason === 'Lainnya' && !SA.realReason(draft.mirrorNote)))) missing.push('alasan tanpa mirror');
     }
-    if (draft.kind === 'event' && draft.team === 'security' && draft.eventType !== 'Giat lain' &&
+    if (draft.kind === 'event' && draft.team === 'security' && SA.EVENTS_WITH_GUESTS.indexOf(draft.eventType) !== -1 &&
         !SA.mgmtRecords.attendees(draft)) missing.push('yang hadir');
     if (draft.kind === 'social') {
       if (!(Number(draft.people) > 0)) missing.push('jumlah orang');
@@ -4949,9 +4964,38 @@
     return record;
   }
 
+  var EARLY_MS = 15 * 60 * 1000;      // a check may be written this long before its hour
+
+  /**
+   * What would go into the reports wrong without anybody noticing (v80). DSP, 16 Dec: a check done at 05:03 was saved
+   * as the one of 06:00, so 05:00 belonged to nobody and the two phones each named the other; at 08:07 a second one was
+   * saved for 07:00. And a Giat, a screening or an incident whose photo was lost with the camera.
+   */
+  function sureToSave(d) {
+    if (d.kind === 'check' && d.hour != null) {
+      var now = new Date(), hours = SA.checkHours(d.shift), own = hoursDone(), text = SA.hourText(d.hour);
+      var at = function (h) { return SA.shiftHourDate(d.shiftDate, h).getTime(); };
+      if (at(d.hour) - now.getTime() > EARLY_MS && d.hour !== hours[0]) {     // the first one may be early
+        var current = hours.filter(function (h) { return now.getTime() >= at(h) && now.getTime() < at(h) + 60 * 60 * 1000; })[0];
+        // 'Tidak dilakukan' may be known beforehand: never moved onto the hour that can still be checked
+        if (current != null && !own[current] && !d.missed) {
+          if (!confirm('Sekarang pukul ' + hhmm(now) + ', tetapi laporan ini untuk pukul ' + text + ' yang belum tiba.\n\n' +
+              'OK: simpan sebagai pengecekan pukul ' + SA.hourText(current) + '.\nBatal: kembali ke laporan.')) return false;
+          d.hour = current;
+          $('r-hour').value = String(current);
+        } else if (!confirm('Pukul ' + text + ' belum tiba (sekarang ' + hhmm(now) + '). Tetap simpan untuk pukul ' + text + '?')) return false;
+      } else if (own[d.hour] && !confirm('Pengecekan pukul ' + text + ' sudah disimpan di HP ini (' +
+          String(own[d.hour].time).slice(0, 5) + ').\n\nSimpan satu lagi untuk jam yang sama?')) return false;
+    }
+    if (d.team === 'security' && /^(event|incident|body)$/.test(d.kind) && !state.photos.length &&
+        !confirm('Belum ada foto di laporan ini. Simpan tanpa foto?')) return false;
+    return true;
+  }
+
   $('r-save').addEventListener('click', function () {
     if (state.saving) return;
     if (this.disabled || missingAll().length) { updateReport(); return; }
+    if (!sureToSave(state.draft)) return;
     var button = this;
     state.saving = true;         // until it is in the database or has failed: typing must not re-open the button
     clearTimeout(formTimer);
@@ -5611,7 +5655,14 @@
       var fresh = mine.filter(function (r) { return !r.exportedAt; });
       var doneCount = mine.length - fresh.length;
       var session = currentSession();
-      var pool = state.includeExported ? mine : fresh;
+      /* A shift exported twice gave a second file with only the later reports, and that one alone was passed on (v80):
+         a file always holds the whole shift. The office tool counts a report found in two files once. */
+      var unfinished = {};
+      fresh.forEach(function (r) { var key = r.kind === 'close' ? '' : shiftKey(team, r); if (key) unfinished[key] = true; });
+      var pool = state.includeExported ? mine : mine.filter(function (r) {
+        return !r.exportedAt || (r.kind !== 'close' && unfinished[shiftKey(team, r)]);
+      });
+      var again = state.includeExported ? 0 : pool.filter(function (r) { return r.exportedAt && inExcel(r); }).length;
       var earlier = pool.filter(function (r) { return !inShift(r, session, team); });
       state.chosen = state.olderOnly ? earlier : pool;
       var chosen = state.chosen.filter(inExcel);   // what the sheets will hold
@@ -5622,13 +5673,15 @@
         ? (doneCount ? 'Semua laporan sudah diexport.' : 'Belum ada laporan untuk diexport.')
         : moduleOf(team).summary(counts, chosen.length) +
           (state.olderOnly ? ' Laporan shift ini tidak ikut — diexport nanti, setelah ' +
-            HANDOVER[team][1] + '.' : '');
+            HANDOVER[team][1] + '.' : '') +
+          (again && !state.olderOnly ? ' Termasuk ' + again + ' yang sudah pernah diexport, supaya file shift itu lengkap.' : '');
 
       var include = $('export-include');
-      include.classList.toggle('hidden', doneCount === 0);
+      var rest = doneCount - pool.filter(function (r) { return r.exportedAt; }).length;       // not in this file yet
+      include.classList.toggle('hidden', state.includeExported ? doneCount === 0 : rest === 0);
       include.textContent = state.includeExported
-        ? 'Jangan sertakan ' + doneCount + ' yang sudah diexport'
-        : 'Sertakan juga ' + doneCount + ' yang sudah diexport';
+        ? 'Jangan sertakan yang sudah diexport'
+        : 'Sertakan juga ' + rest + ' yang sudah diexport';
 
       var bytes = 0;
       chosen.forEach(function (r) {
@@ -5740,6 +5793,12 @@
     return logoPromise;
   }
 
+  /** Photos that came back from the trace (backup.js) are the small pictures only. */
+  function smallNote(records) {
+    var n = records.reduce(function (sum, r) { return sum + (r.photos || []).filter(function (p) { return p.small; }).length; }, 0);
+    return n ? ' ' + n + ' foto hanya ukuran kecil (dipulihkan setelah data terhapus) — foto aslinya ada di grup WhatsApp.' : '';
+  }
+
   $('export-build').addEventListener('click', function () {
     var button = this;
     var records = state.chosen.slice();
@@ -5768,7 +5827,7 @@
       $('export-ready').classList.remove('hidden');
       button.classList.add('hidden');
       status.textContent = 'File siap.' + (SA.xlsx.unreadable ? ' ' + SA.xlsx.unreadable +
-        ' foto rusak di HP ini, diganti gambar kecil — ambil fotonya dari grup WhatsApp.' : '');
+        ' foto rusak di HP ini, diganti gambar kecil — ambil fotonya dari grup WhatsApp.' : '') + smallNote(records);
     }).catch(function (error) {
       button.disabled = false;
       status.textContent = 'Gagal: ' + describe(error);
@@ -5903,7 +5962,7 @@
   /* BUILD and CACHE_VERSION in sw.js are a PAIR -- bump both on every upload.
      The marker prints both; when they differ, the new version has downloaded
      but the app has not been restarted. */
-  var BUILD = 'v79';
+  var BUILD = 'v80';
   SA.BUILD = BUILD;                        // stamped on every export (SA.sheets.exported)
   var CACHE_PREFIX = 'superapp-laporan-';
 
@@ -5984,12 +6043,60 @@
      screen is what helps -- so it is asked at every start of a shift, and the answer is on the version line. */
   var persisted = null;
   function askPersist() {
-    if (!navigator.storage || !navigator.storage.persist) return;
-    navigator.storage.persist().then(function (yes) {
-      if (persisted === yes) return;
+    if (!navigator.storage || !navigator.storage.persist) return Promise.resolve(false);
+    return navigator.storage.persist().then(function (yes) {
+      $('lock-warn').classList.toggle('hidden', yes || isIos());
+      if (persisted === yes) return yes;
       persisted = yes;
       refreshWhere();
-    }).catch(function () {});
+      return yes;
+    }).catch(function () { return false; });
+  }
+
+  /* Locking it (v80). Chrome does not ask the person: it says yes by itself to a site that is on the home screen or may
+     send notifications. So the button offers the icon first, then the notifications; the app never sends one. */
+  var installPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();              // offered by our own button, with the reason beside it
+    installPrompt = event;
+  });
+  window.addEventListener('appinstalled', function () { askPersist(); });      // the installation takes a moment longer than the choice
+
+  $('lock-now').addEventListener('click', function () {
+    var button = this;
+    button.disabled = true;
+    var say = function (text) { $('lock-text').textContent = text; };
+    askPersist().then(function (yes) {
+      if (yes || !installPrompt) return yes;
+      var offer = installPrompt;
+      installPrompt = null;              // Chrome lets each one be used once
+      return offer.prompt().then(function () { return offer.userChoice; }).then(askPersist, function () { return false; });
+    }).then(function (yes) {
+      if (yes || !window.Notification || Notification.permission !== 'default') return yes;
+      return Notification.requestPermission().then(askPersist);
+    }).then(function (yes) {
+      button.disabled = false;
+      if (yes) { toast('Laporan di HP ini sudah terkunci.'); return; }
+      say(isStandalone() ? 'Belum terkunci. Izinkan notifikasi untuk Laporan Tim di Pengaturan HP, lalu ketuk lagi.'
+        : 'Belum terkunci. Di Chrome: titik tiga → Tambahkan ke layar utama. Lalu selalu buka dari ikon itu.');
+    }).catch(function () { button.disabled = false; });
+  });
+
+  /* The phone began to keep reports well after the shift did (v80): DSP, 17 Dec -- storage empty at 11:14 in a shift of
+     08:00, and the Giat sent at 09:15 was in no Excel. Said while the crew can still do something about it. */
+  var LATE_MS = 60 * 60 * 1000;
+
+  function renderLate() {
+    var bar = $('late-warn');
+    var session = currentSession();
+    var window_ = session && session.shift ? SA.shiftWindow(session.shiftDate || session.date, session.shift) : null;
+    var since = dataSince && dataSince.fresh ? dataSince.at : '';
+    var at = since ? SA.parseDate(since.slice(0, 10)) : null;
+    if (at) at.setHours(Number(since.slice(11, 13)), Number(since.slice(14, 16)), 0, 0);
+    var late = !!(window_ && at && at.getTime() > window_.start.getTime() + LATE_MS && at.getTime() < window_.end.getTime() + LATE_MS);
+    bar.classList.toggle('hidden', !late);
+    if (late) $('late-text').textContent = 'HP/browser ini baru menyimpan laporan sejak pukul ' + since.slice(11, 16) +
+      ', padahal shift mulai ' + SA.hourText(SA.shiftById(session.shift).start) + '.';
   }
 
   var recovered = 0;        // reports the second copy put back at this start
@@ -6058,6 +6165,8 @@
       }
       var back = ofWeek(logs[2]).reduce(function (sum, e) { return sum + e.n; }, 0);
       if (back) parts.push(back + ' laporan dipulihkan (7 hari)');
+      var wiped = ofWeek(logs[2]).filter(function (e) { return e.small; });
+      if (wiped.length) parts.push('data dihapus browser ' + wiped[wiped.length - 1].at);
       if (SA.db.unreadable) parts.push(SA.db.unreadable + ' laporan tidak terbaca');
       if (persisted === false) parts.push('penyimpanan belum dikunci');
       return parts.join(' · ');
@@ -6117,7 +6226,9 @@
       if (!n) return null;
       recovered = n;
       return SA.db.getPref('restoreLog', []).then(function (log) {
-        return SA.db.setPref('restoreLog', (log || []).concat([{ at: SA.timestampOf(new Date()).slice(0, 16), n: n }]).slice(-60));
+        var entry = { at: SA.timestampOf(new Date()).slice(0, 16), n: n };
+        if (SA.backup.lostToBrowser) entry.small = SA.backup.lostToBrowser;
+        return SA.db.setPref('restoreLog', (log || []).concat([entry]).slice(-60));
       }).catch(function () {});
     }).then(function () { return SA.db.getPref('team', ''); }).then(function (team) {
       state.team = team || '';
@@ -6149,14 +6260,20 @@
       return reopenForm().then(function (opened) { if (!opened) goMain(); });
     }).then(function () {
       if (recovered) toast(recovered + ' laporan dipulihkan dari cadangan di HP.');
-      ensureDataSince().then(collectCrashes).then(checkInApp).then(refreshWhere);   // also prints the version line
+      if (SA.backup.lostToBrowser) {
+        $('wiped-n').textContent = String(SA.backup.lostToBrowser);
+        $('wiped-warn').classList.remove('hidden');
+      }
+      ensureDataSince().then(renderLate).then(collectCrashes).then(checkInApp).then(refreshWhere);   // also prints the version line
       // Reports without a second copy get one (the update to v67); old copies go
       // The settings too: the shift running since before the update has no copy yet
       ['team', 'dataSince', 'deleteLog', 'patrolAreas'].concat(Object.keys(MODULES).map(function (team) {
         return MODULES[team].prefKey;
       })).forEach(function (key) {
         SA.db.getPref(key, null).then(function (value) {
-          if (value !== null) SA.backup.putNote('pref:' + key, value);
+          if (value === null) return;
+          SA.backup.putNote('pref:' + key, value);
+          SA.backup.tracePref(key, value);
         }).catch(function () {});
       });
       setTimeout(function () { SA.db.all().then(function (all) { return SA.backup.tidy(all); }).catch(function () {}); }, 4000);

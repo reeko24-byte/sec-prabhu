@@ -11,6 +11,16 @@
  *   cat/<name>/<seq>    a note: the shift, the form on screen. Written new before the old one is removed.
  *
  * It does not survive "hapus data" in the browser's settings, a cleaner app or an uninstall: those take both.
+ * Nor does it survive Chrome itself: short of storage, Chrome throws away everything IndexedDB and Cache Storage hold
+ * for a site whose storage is not locked (navigator.storage.persist). So the last days' reports also leave a trace in
+ * localStorage, which that clean-up does not touch (v80): all their text, and the small picture of each photo.
+ *
+ *   laporan-jejak:<time>:<uid>     { r: the report without pictures, m: marks, t: [small pictures as data URLs] }
+ *   laporan-jejak-pref:<key>       the settings: the running shift and its history
+ *
+ * localStorage reaches the disk seconds later: a report deleted just before the phone killed the app was still in it. So
+ * a deletion is noted in the cache too (hapus/<uid>), until a later start finds the trace gone.
+ *
  * Every function here resolves, whatever happens: the copy must never stop a report from being saved.
  */
 
@@ -117,6 +127,8 @@
   }
   function markName(record) { return 'tanda/' + encodeURIComponent(keyOf(record)); }
 
+  function goneName(record) { return 'hapus/' + encodeURIComponent(keyOf(record)); }
+
   function expired(record, now) {
     var age = now - SA.parseDate(dayOf(record)).getTime();
     return age > KEEP_LONGEST || (record.exportedAt && age > KEEP_EXPORTED);
@@ -160,21 +172,195 @@
     return queue;
   }
 
+  /* -- The trace (v80) -------------------------------------------------------- */
+
+  var TRACE = 'laporan-jejak:', TRACE_PREF = 'laporan-jejak-pref:';
+  var TRACE_KEEP = 3 * DAY;
+  var TRACE_MAX = 2500000;          // characters; localStorage holds about 5 million, shared with this site's other apps
+
+  function traceKeys() {            // oldest first: the name starts with the time
+    var list = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i);
+        if (key.indexOf(TRACE) === 0) list.push(key);
+      }
+    } catch (e) { /* blocked */ }
+    return list.sort();
+  }
+  function traceOf(record, keys) {
+    var end = ':' + keyOf(record);
+    return (keys || traceKeys()).filter(function (k) { return k.slice(-end.length) === end; })[0] || null;
+  }
+  function timeOf(record) {
+    var t = String(record.timestamp || '').replace(/\D/g, '').slice(0, 14);
+    return (t || '0') + '0'.repeat(Math.max(0, 14 - t.length));
+  }
+
+  /** Room for what is about to be written: the oldest go first. */
+  function traceRoom(need) {
+    var keys = traceKeys(), sizes = keys.map(function (k) { return (localStorage.getItem(k) || '').length; });
+    var total = sizes.reduce(function (a, b) { return a + b; }, 0);
+    for (var i = 0; i < keys.length && total + need > TRACE_MAX; i++) { localStorage.removeItem(keys[i]); total -= sizes[i]; }
+  }
+  function traceSize() {
+    return traceKeys().reduce(function (sum, k) { return sum + (localStorage.getItem(k) || '').length; }, 0);
+  }
+  function traceWrite(key, text) {
+    for (var tries = 0; ; tries++) {
+      try { localStorage.setItem(key, text); return true; } catch (e) {
+        var old = traceKeys().filter(function (k) { return k !== key; });
+        if (!old.length || tries > 400) return false;       // full of something else: no trace, nothing lost
+        localStorage.removeItem(old[0]);
+      }
+    }
+  }
+
+  function dataUrl(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) { resolve(''); return; }
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result)); };
+      reader.onerror = function () { resolve(''); };
+      reader.readAsDataURL(blob);
+    });
+  }
+  function fromDataUrl(url) {
+    var raw = atob(url.slice(url.indexOf(',') + 1)), bytes = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/jpeg' });
+  }
+
+  /** `spare`: only if there is room, false when there is not. */
+  function trace(record, spare) {
+    return Promise.all((record.photos || []).map(function (p) { return dataUrl(p.thumb); })).then(function (small) {
+      var bare = Object.assign({}, record, { photos: (record.photos || []).map(function (p) {
+        return Object.assign({}, p, { blob: null, thumb: null });
+      }) });
+      var text = JSON.stringify({ r: bare, m: marksOf(record), t: small });
+      if (spare && traceSize() + text.length > TRACE_MAX) return false;
+      traceRoom(text.length);
+      traceWrite(traceOf(record) || TRACE + timeOf(record) + ':' + keyOf(record), text);
+    }).catch(function () {});
+  }
+
+  /** Sent, exported, closed: the marks of a report that has its trace already; one without gets it now. */
+  function traceMark(record) {
+    try {
+      var key = traceOf(record);
+      if (!key) return trace(record);
+      var kept = JSON.parse(localStorage.getItem(key));
+      kept.m = marksOf(record);
+      traceWrite(key, JSON.stringify(kept));
+    } catch (e) { /* the trace must never stop anything */ }
+    return Promise.resolve();
+  }
+
+  function traceDrop(records) {
+    try {
+      var keys = traceKeys();
+      records.forEach(function (r) { var key = traceOf(r, keys); if (key) localStorage.removeItem(key); });
+    } catch (e) { /* as above */ }
+  }
+
+  /** {uid: true} of the reports deleted on purpose. */
+  function deleted() {
+    if (!ready) return Promise.resolve({});
+    return names().catch(function () { return []; }).then(function (all) {
+      var gone = {};
+      all.forEach(function (n) { if (n.indexOf('hapus/') === 0) gone[decodeURIComponent(n.slice(6))] = true; });
+      return gone;
+    });
+  }
+
+  /** Only called when the database was found empty and new: what the trace still knows goes back into it. */
+  function traceRecover() {
+    var restored = 0;
+    var prefs = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) if (localStorage.key(i).indexOf(TRACE_PREF) === 0) prefs.push(localStorage.key(i));
+    } catch (e) { return Promise.resolve(0); }
+    return each(prefs, function (k) {
+      var name = k.slice(TRACE_PREF.length);
+      return SA.db.getPref(name, null).then(function (now) {
+        if (now !== null) return;
+        var value = JSON.parse(localStorage.getItem(k));
+        if (value && name.indexOf('kept:') === 0) value.photos = 0;        // a kept form's photos have no trace
+        return SA.db.setPref(name, value);
+      });
+    }).then(function () { return Promise.all([SA.db.all(), deleted()]); }).then(function (got) {
+      var all = got[0], here = got[1], ids = {};       // deleted on purpose: as if it were here
+      all.forEach(function (r) { here[keyOf(r)] = true; ids[r.id] = true; });
+      return each(traceKeys(), function (key) {
+        var kept = JSON.parse(localStorage.getItem(key)), record = kept.r;
+        if (here[keyOf(record)]) return null;
+        record.uid = record.uid || keyOf(record);
+        record.photos = (record.photos || []).map(function (p, n) {
+          if (!kept.t[n]) return null;
+          var small = fromDataUrl(kept.t[n]);
+          return Object.assign(p, { blob: small, thumb: small, small: true });
+        }).filter(Boolean);
+        ['sentAt', 'exportedAt', 'closedAt'].forEach(function (k) { if (kept.m[k]) record[k] = kept.m[k]; });
+        if (kept.m.id && !ids[kept.m.id]) record.id = kept.m.id; else delete record.id;
+        return SA.db.restore(record).then(function (saved) { ids[saved.id] = true; restored += 1; });
+      });
+    }).then(function () { return restored; }, function () { return restored; });
+  }
+
+  /** In the background: the last days' reports without a trace get one (the update to v80), old ones go. */
+  function traceTidy(records) {
+    var now = Date.now(), keys = traceKeys();
+    function age(r) { return now - SA.parseDate(dayOf(r)).getTime(); }
+    traceDrop(records.filter(function (r) { return age(r) > TRACE_KEEP; }));
+    return deleted().then(function (gone) {
+      var here = {};
+      records.forEach(function (r) { here[keyOf(r)] = true; });
+      return each(Object.keys(gone), function (uid) {
+        // In the database: a save that failed at first and was tried again
+        if (here[uid] || !traceOf({ uid: uid }, keys)) return drop('hapus/' + encodeURIComponent(uid));
+        traceDrop([{ uid: uid }]);          // its note stays until a start that finds it gone
+      });
+    }).then(function () {
+      // The newest first, and only into free room: one left out for lack of it must not push out a newer one
+      var full = false;
+      return each(records.filter(function (r) { return age(r) <= TRACE_KEEP && !traceOf(r, keys); }).reverse(), function (r) {
+        return full ? null : trace(r, true).then(function (fits) { full = fits === false; });
+      });
+    });
+  }
+
   SA.backup = {
     ready: ready,
+    lostToBrowser: 0,         // reports this start took from the trace: Chrome had thrown the rest away
+
+    /** The shift and the logs, beside their note in the cache. Nothing with pictures in it. */
+    tracePref: function (key, value) {
+      if (key.indexOf('keptPhotos:') === 0) return;
+      try {
+        // Full: the oldest reports' traces make room. Still no room: no trace at all rather than yesterday's shift
+        if (!traceWrite(TRACE_PREF + key, JSON.stringify(value))) localStorage.removeItem(TRACE_PREF + key);
+      } catch (e) { /* blocked: only the trace is lost */ }
+    },
 
     /** Before the report goes into the database. */
-    put: function (record) { return ready ? safe(put(reportName(record), record), false) : Promise.resolve(false); },
+    put: function (record) {
+      if (!ready) return Promise.resolve(false);
+      function again(result) { return drop(goneName(record)).catch(function () {}).then(function () { return result; }); }
+      return safe(put(reportName(record), record).then(again, function () { return again(false); }), false);
+    },
 
     /** Its id, and later: sent, exported, closed. */
     mark: function (records) {
-      return ready ? each(records, function (r) { return put(markName(r), marksOf(r)); }) : Promise.resolve();
+      return Promise.all([each(records, traceMark),
+        ready ? each(records, function (r) { return put(markName(r), marksOf(r)); }) : null]);
     },
 
     /** Deleted on purpose: it must not come back. */
     remove: function (records) {
+      traceDrop(records);
       return ready ? safe(each(records, function (r) {
-        return drop(reportName(r)).then(function () { return drop(markName(r)); });
+        return safe(put(goneName(r), {})).then(function () { return drop(reportName(r)); })
+          .then(function () { return drop(markName(r)); });
       })) : Promise.resolve();
     },
 
@@ -184,6 +370,16 @@
 
     /** At start: every report the database no longer has goes back into it. Resolves with how many. */
     recover: function () {
+      // `dataSince` is written at the first start: without it the database is new, or was thrown away
+      return SA.db.getPref('dataSince', null).catch(function () { return true; }).then(function (known) {
+        return SA.backup.recoverCopies().then(function (n) {
+          if (known) return n;
+          return traceRecover().then(function (more) { SA.backup.lostToBrowser = more; return n + more; });
+        });
+      });
+    },
+
+    recoverCopies: function () {
       if (!ready) return Promise.resolve(0);
       var restored = 0;
       return names().then(function (all) {
@@ -242,6 +438,7 @@
 
     /** Later, in the background: reports without a copy get one, old copies go. */
     tidy: function (records, hard) {
+      if (!hard) traceTidy(records);
       if (!ready) return Promise.resolve();
       var now = Date.now();
       return names().then(function (all) {

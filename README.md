@@ -27,12 +27,12 @@ Exif reader, .xlsx writer, share handling, version marker). The other apps in
 This folder is **not** a git repo. Upload the whole folder to GitHub Pages by
 hand. On **every** upload, bump both of these together — they are a pair:
 
-- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v78`)
-- `BUILD` in `js/app.js` (now `v78`)
+- `CACHE_VERSION` in `sw.js` (now `superapp-laporan-v80`)
+- `BUILD` in `js/app.js` (now `v80`)
 
 If files change and `sw.js` does not, phones that already have the app keep the
 old files forever. The line at the foot of each main screen prints
-`kode v78 · cache v78`; if the two differ, the new version downloaded but the app
+`kode v80 · cache v80`; if the two differ, the new version downloaded but the app
 has not been restarted. A changed home-screen icon usually only appears after the
 app is removed and added to the Home Screen again.
 
@@ -1385,3 +1385,26 @@ js/options.js, js/photo.js, js/seal.js, js/sec-caption.js, js/sec-records.js, js
 
 **Upload v79** (contains v78), on top of v77 or v78: sw.js, index.html, styles.css, js/app.js, js/patrol-options.js (5 files).
 Stress scenario 36.
+
+## v80 (2026-12-18) — Reports gone from the phone; TBM and Housekeeping
+
+The case: DSP, 17 Dec, PAGI. A Giat of 09:15 was in the WhatsApp group but not in the Excel nor on the phone. The Excel says
+"data HP sejak 2026-12-17 11:14 · penyimpanan belum dikunci": the storage it was made from began, empty, two hours after that
+Giat. Either the browser had thrown it away (IndexedDB and Cache Storage go together when a phone is short of storage and the
+site's is not locked), or the Giat was written in another browser. The report itself had been saved.
+
+- **Trace** (`js/backup.js`): the last 3 days' reports also in localStorage, which that clean-up leaves alone: all the text, and
+  the 200 px picture of each photo; at most 2.5 million characters, the oldest go first. Used only when the database is found
+  new. Restored photos are small (`small: true`; the Excel screen says how many). "Hapus data" still takes everything.
+- **Kunci sekarang**: shown while the browser has not locked the storage. Offers the home-screen icon, then asks for
+  notifications: what Chrome goes by. The app sends none.
+- **Late warning**: storage that began more than an hour into the shift is said on the screen, with what to do.
+- **Pengecekan**: an hour more than 15 minutes ahead is asked about and filed under the hour it is; a second one for the same
+  hour is asked about. (DSP, 16 Dec: the 05:03 check was saved as 06:00.)
+- Leaving a form with only text in it is asked about; so is a Giat, kejadian or screening without a photo.
+- **Excel**: a shift exported before and added to since goes into the new file whole, not only its later reports.
+- A photo the phone had no memory for says so, and long messages stay longer.
+- Jenis kegiatan: TBM and Housekeeping, at the posts and for the Manajemen. "Yang hadir" is required for MWT and Visit only.
+
+**Upload v80**, on top of v79: sw.js, index.html, styles.css, js/app.js, js/backup.js, js/db.js, js/options.js, js/photo.js
+(8 files). Stress scenarios 37–41. Code review 19 Dec: seven findings, all fixed before the upload.

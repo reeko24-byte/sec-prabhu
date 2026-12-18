@@ -29,6 +29,15 @@
   (mis. WhatsApp). Laporan yang dibuat di sini tersimpan terpisah dari Chrome dan bisa hilang.
   <a id="webview-open" class="where-open" href="#">Buka di Chrome</a></p>
 
+<!-- The phone's own copy of the reports (v80): lost to the browser, younger than the shift, or not locked yet. -->
+<p id="wiped-warn" class="where-warn danger hidden" role="alert">Data aplikasi ini terhapus oleh browser, biasanya karena memori HP penuh.
+  <b><span id="wiped-n"></span> laporan dipulihkan</b>, fotonya hanya ukuran kecil. Kosongkan memori HP, lalu kunci penyimpanan.</p>
+<p id="late-warn" class="where-warn danger hidden" role="alert"><b id="late-text"></b>
+  Laporan yang dikirim sebelum itu <b>tidak ada di HP ini dan tidak masuk Excel</b>. Kalau tadi memakai browser atau ikon lain,
+  buka dari sana. Kalau tidak, kirim foto laporannya ke Data Analyst.</p>
+<p id="lock-warn" class="where-warn hidden" role="note"><span id="lock-text">Laporan di HP ini belum terkunci: browser bisa
+  menghapusnya saat memori HP penuh.</span> <button id="lock-now" type="button" class="where-open">Kunci sekarang</button></p>
+
 <!-- One icon set, one stroke weight (Lucide-style, 2px, round caps). -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
@@ -168,7 +177,7 @@
     <div class="action-pair">
       <button id="go-visit" class="action plain">
         <svg width="24" height="24" aria-hidden="true"><use href="#i-calendar"/></svg>
-        <span><b>Giat / MWT / Visit</b><small>Kegiatan di pos</small></span>
+        <span><b>Giat / MWT / Visit</b><small>TBM, housekeeping, kegiatan di pos</small></span>
       </button>
       <button id="go-shift" class="action plain">
         <svg width="24" height="24" aria-hidden="true"><use href="#i-clipboard"/></svg>
@@ -553,7 +562,7 @@
     </button>
     <button id="go-event" class="action plain wide-plain">
       <svg width="24" height="24" aria-hidden="true"><use href="#i-calendar"/></svg>
-      <span><b>Laporan kegiatan</b><small id="go-event-sub">MWT, visit atau giat lain · 5W1H</small></span>
+      <span><b>Laporan kegiatan</b><small id="go-event-sub">TBM, MWT, visit, housekeeping, giat lain · 5W1H</small></span>
     </button>
     <button id="go-m-incident" class="action danger">
       <svg width="24" height="24" aria-hidden="true"><use href="#i-alert"/></svg>

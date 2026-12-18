@@ -216,7 +216,9 @@ SA.SECURITY = {
 };
 
 /* What a Laporan Kegiatan is about, for the Manajemen and for a Security post (v68, Billy 2026-12-15). */
-SA.EVENT_TYPES = ['MWT', 'Visit', 'Giat lain'];
+SA.EVENT_TYPES = ['TBM', 'MWT', 'Visit', 'Housekeeping', 'Giat lain'];      // TBM and Housekeeping: v80, 18 Dec
+/** Those that are about who came: the attendees are asked for at a post. */
+SA.EVENTS_WITH_GUESTS = ['MWT', 'Visit'];
 
 /* -- Lookups ----------------------------------------------------------- */
 
